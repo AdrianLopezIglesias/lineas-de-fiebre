@@ -24,7 +24,7 @@ function calm(names, roles = []) {
 function turn(s, id) {
   let next = apply(s, id, { type: 'draw' }, seeded(3));
   for (const p of next.players) while (p.cards.length + p.tools.length > 7) next = apply(next, p.id, { type: 'discard', card: p.cards.pop() });
-  return apply(next, id, { type: 'night' });
+  return next;
 }
 const named = name => TOWNS.findIndex(t => t.name === name);
 
@@ -98,12 +98,13 @@ test('a pandemic infects the bottom city and puts the discard back on top', () =
   const next = apply(s, 'a', { type: 'draw' }, seeded(4));
   assert.equal(next.flaresSeen, 1);
   assert.equal(next.fever[bottom][TOWNS[bottom].region], 3);
-  assert.deepEqual(next.discard, []);
-  assert.deepEqual([...infectionParts(next)[0].towns].sort(), [...seen, bottom].sort());
-  assert.equal(infectionParts(next)[0].odds, RATES[1] / 10);
+  // The night that follows already takes its cities from the ones that went back on top.
+  assert.equal(next.discard.length, RATES[1]);
+  assert.deepEqual([...infectionParts(next)[0].towns, ...next.discard].sort(), [...seen, bottom].sort());
+  assert.equal(infectionParts(next)[0].odds, RATES[1] / 8);
   assert.equal(next.deck.length, next.layers.reduce((a, b) => a + b));
   s.fever[bottom][TOWNS[bottom].region] = 3;
-  assert.deepEqual(apply(s, 'a', { type: 'draw' }, seeded(4)).films.at(-1).steps.slice(0, 3).map(x => x.kind), ['pandemic', 'flare', 'boil']);
+  assert.deepEqual(apply(s, 'a', { type: 'draw' }, seeded(4)).films.at(-2).steps.slice(0, 3).map(x => x.kind), ['pandemic', 'flare', 'boil']);
 });
 
 test('the odds of a pandemic follow what is left of the part on top', () => {
@@ -151,7 +152,8 @@ test('a hand over seven stops the table until someone discards', () => {
   s.step = 'night';
   s.players[0].cards = [1, 2, 3, 4, 5, 6, 7, 8];
   assert.ok(whyNot(s, 'a', { type: 'night' }));
-  assert.equal(whyNot(apply(s, 'a', { type: 'discard', card: 3 }), 'a', { type: 'night' }), '');
+  const next = apply(s, 'a', { type: 'discard', card: 3 });
+  assert.deepEqual([next.step, current(next).id, next.discard.length], ['act', 'b', s.discard.length + 2]);
 });
 
 test('events work out of turn, and the archivist brings one back once', () => {
@@ -212,7 +214,8 @@ test('films tell every screen what happened: nine cities one by one, each cube t
   assert.equal(s.films.at(-1).steps[0].by, 'card');
   assert.deepEqual([s.players[0].cards, s.films.at(-1).clinics], [[], [0]]);
   s = apply(s, 'a', { type: 'draw' });
-  assert.deepEqual(s.films.at(-1).steps.map(x => x.kind), ['card', 'card']);
+  assert.deepEqual(s.films.at(-2).steps.map(x => x.kind), ['card', 'card']);
+  assert.deepEqual([s.films.at(-1).steps[0].kind, current(s).id], ['rise', 'b']);
   assert.deepEqual(s.films.map(f => f.n), s.films.map((_, i) => i + 1));
 });
 

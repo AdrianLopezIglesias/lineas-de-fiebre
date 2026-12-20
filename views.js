@@ -129,7 +129,7 @@ function actions(s, me, onlyReady) {
     dialogOf('trade', 'Pasar una carta', 'trade', trades(s, me).length ? '' : 'Nadie acá tiene con qué.'),
     ...(ready.length ? ready : [0]).map(i => can('vial', ready.length ? `Hacer la vacuna de ${REGIONS[i].strain}` : 'Hacer una vacuna', { type: 'vaccine', region: i }, ready.length ? { cls: `r${i}` } : {})),
     ...(me.role === 'archivist' ? [dialogOf('archivist', 'Recuperar un evento', 'recall', used ? whyNot(s, me.id, { type: 'recall', tool: used }) : 'Todavía no se usó ningún evento.')] : []),
-    can('card', 'Terminar las acciones y sacar dos cartas', { type: 'draw' }, { cls: 'go' }),
+    can('card', 'Sacar dos cartas y terminar el turno', { type: 'draw' }, { cls: 'go' }),
   ].filter(a => !onlyReady || !a.why).map(a => a.draw(a.why)).join('');
 }
 export const menu = (s, me) => (s.phase === 'play' && me === current(s) ? actions(s, me, true) : '');

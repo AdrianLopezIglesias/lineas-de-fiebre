@@ -7,16 +7,19 @@ import { icon } from './icons.js';
 
 const token = name => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 const tint = name => rgb(token(name));
-const LAND = 8, NODE = 14;
+// A city is two circles: cubes fall in the inner one, pawns and the clinic stand between both. PIECE is how wide each of them is.
+const LAND = 8, INNER = 12.5, OUTER = 24, PIECE = 7.5;
 
-const SMALL = 0.6; // the pawns, next to the size they are drawn in
+const SMALL = PIECE / 20; // the pawns, next to the size they are drawn in
 
 const SHAPES = {
-  roof: lathe([[12, 0], [0, 9]], 4),
+  roof: lathe([[PIECE * 0.85, 0], [0, PIECE * 0.65]], 4),
   pawn: lathe([[10, 0], [10, 4], [7.5, 6], [4.6, 10], [3.8, 21], [7, 24], [3.4, 26], [6, 28], [7.2, 32], [6, 37], [3.4, 39], [0, 40]].map(p => p.map(n => n * SMALL))),
 };
 
 const spot = i => [TOWNS[i].x - BOARD.width / 2, TOWNS[i].y - BOARD.height / 2];
+// The seven places around a city: the first is the clinic's, the others one per player, so nobody moves when someone arrives.
+const seat = (town, n) => { const [x, z] = spot(town), a = (n / 7 - 0.25) * 2 * Math.PI, far = (INNER + OUTER) / 2; return [x + Math.cos(a) * far, z + Math.sin(a) * far]; };
 const centered = ([x, y]) => [x - BOARD.width / 2, y - BOARD.height / 2];
 
 function fixedPieces() {
@@ -105,21 +108,22 @@ function printLand() {
     list.forEach(l => { g.beginPath(); trace(g, l); g.stroke(); });
   };
   lines(LINKS.map(l => l.map(i => [TOWNS[i].x, TOWNS[i].y])), ink, 1);
-  // Each city is a pane of its region's color: the lines stop at its edge.
+  // Each city is two panes of its region's color: the lines stop at the outer edge.
   for (const t of TOWNS) {
-    const circle = new Path2D();
-    circle.arc(t.x, t.y, NODE, 0, 2 * Math.PI);
+    const [outer, inner] = [OUTER, INNER].map(radius => { const c = new Path2D(); c.arc(t.x, t.y, radius, 0, 2 * Math.PI); return c; });
     g.globalCompositeOperation = 'destination-out';
     g.globalAlpha = 1;
-    g.fill(circle);
+    g.fill(outer);
     g.globalCompositeOperation = 'source-over';
     g.fillStyle = token(`r${t.region}`);
-    g.globalAlpha = 0.32;
-    g.fill(circle);
     g.strokeStyle = ink;
     g.lineWidth = 0.7;
-    g.globalAlpha = 0.5;
-    g.stroke(circle);
+    for (const [circle, fill, edge] of [[outer, 0.14, 0.35], [inner, 0.3, 0.5]]) {
+      g.globalAlpha = fill;
+      g.fill(circle);
+      g.globalAlpha = edge;
+      g.stroke(circle);
+    }
   }
   g.globalAlpha = 1;
   g.font = '500 15.5px system-ui, sans-serif';
@@ -127,7 +131,7 @@ function printLand() {
   g.strokeStyle = token('bg');
   g.fillStyle = ink;
   for (const t of TOWNS) {
-    const [dx, dy, align] = { r: [29, 5, 'left'], l: [-29, 5, 'right'], t: [0, -26, 'center'], b: [0, 36, 'center'] }[t.side];
+    const [dx, dy, align] = { r: [29, 5, 'left'], l: [-29, 5, 'right'], t: [0, -30, 'center'], b: [0, 39, 'center'] }[t.side];
     g.textAlign = align;
     g.strokeText(t.name, t.x + dx, t.y + dy);
     g.fillText(t.name, t.x + dx, t.y + dy);
@@ -179,14 +183,8 @@ function smudge() {
   return c;
 }
 
-// Where each player stands: behind the town, in rows of three.
-function standing(s) {
-  return new Map(s.players.map((p, i) => {
-    const here = s.players.filter(o => o.town === p.town), n = here.indexOf(p), row = Math.floor(n / 3);
-    const wide = Math.min(3, here.length - row * 3), [x, z] = spot(p.town);
-    return [p.id, { x: x + (n % 3 - (wide - 1) / 2) * 20, z: z - 21 - row * 20 }];
-  }));
-}
+// Where each player stands: always the same seat of the city they are in.
+const standing = s => new Map(s.players.map((p, i) => { const [x, z] = seat(p.town, i + 1); return [p.id, { x, z }]; }));
 
 // onTravel(town) sends the move and resolves when it is saved or refused.
 export function createBoard(onTravel) {
@@ -225,13 +223,13 @@ export function createBoard(onTravel) {
   // Cubes stand three to a layer.
   function cube(town, n, y, region) {
     const [x, z] = spot(town), a = (150 - n * 120) * Math.PI / 180;
-    return { shape: BOX, x: x + Math.cos(a) * 7.5, y: y + Math.floor(n / 3) * 9.5, z: z + Math.sin(a) * 7.5, size: [9, 9, 9], turn: 0.4 + n, color: cubes[region] };
+    return { shape: BOX, x: x + Math.cos(a) * 5.7, y: y + Math.floor(n / 3) * (PIECE + 0.4), z: z + Math.sin(a) * 5.7, size: [PIECE, PIECE, PIECE], turn: 0.4 + n, color: cubes[region] };
   }
 
   const clinics = () => shownClinics ?? state.clinics;
   function clinic(town, y) {
-    const [x, z] = spot(town);
-    return [{ shape: BOX, x: x - 25, y, z: z - 9, size: [14, 11, 14], color: color.clinic }, { shape: SHAPES.roof, x: x - 25, y: y + 11, z: z - 9, turn: Math.PI / 4, color: color.roof }];
+    const [x, z] = seat(town, 0), high = PIECE * 0.75;
+    return [{ shape: BOX, x, y, z, size: [PIECE, high, PIECE], color: color.clinic }, { shape: SHAPES.roof, x, y: y + high, z, turn: Math.PI / 4, color: color.roof }];
   }
 
   function placePieces() {
@@ -278,11 +276,11 @@ export function createBoard(onTravel) {
     }
     if (turnOf) {
       const p = pawns.get(turnOf.id), i = state.players.indexOf(turnOf), breath = Math.sin(now / 500);
-      for (const y of [LAND + 0.7, p.y + 9]) list.push(lit(`p${i}`, p.x, p.z, 48 + breath * 5, y));
+      for (const y of [LAND + 0.7, p.y + 6]) list.push(lit(`p${i}`, p.x, p.z, 34 + breath * 4, y));
     }
     glows.fill(new Float32Array(list.flat()));
-    const waiting = shown ? [] : go.filter(i => i !== aimed && i !== pointed).map(i => ring(i, 21 + 3.5 * Math.sin(now / 650), false));
-    const locked = shown ? [] : [aimed, pointed].filter(i => i >= 0).map(i => ring(i, 24, true));
+    const waiting = shown ? [] : go.filter(i => i !== aimed && i !== pointed).map(i => ring(i, OUTER + 2.5 + 2.5 * Math.sin(now / 650), false));
+    const locked = shown ? [] : [aimed, pointed].filter(i => i >= 0).map(i => ring(i, OUTER + 2, true));
     reach.fill(new Float32Array([...waiting, ...locked].flat()));
     return turnOf || flashes.length || waiting.length;
   }
@@ -324,8 +322,8 @@ export function createBoard(onTravel) {
     cam.aim();
     const bright = p => (state.phase !== 'play' || shown ? 1 : p.now ? 1.35 : 0.4);
     people.fill(bake([...air, ...[...pawns.values()].map(p => ({ shape: SHAPES.pawn, x: p.x, y: p.y, z: p.z, color: p.color.map(c => c * bright(p)) }))]));
-    const dark = [...pawns.values()].map(p => sheet(p.x + 2.5, p.z - 1, 23, 19, LAND + 0.8));
-    clinics().forEach(i => { const [x, z] = spot(i); dark.push(sheet(x - 22, z - 11, 38, 34, LAND + 0.8)); });
+    const dark = [...pawns.values()].map(p => sheet(p.x + 1.5, p.z - 0.5, 14, 12, LAND + 0.8));
+    clinics().forEach(i => { const [x, z] = seat(i, 0); dark.push(sheet(x + 1.5, z - 0.5, 16, 14, LAND + 0.8)); });
     shadows.fill(new Float32Array(dark.flat()));
     const m = cam.matrix();
     painter.begin();
@@ -343,7 +341,7 @@ export function createBoard(onTravel) {
 
   function placeLabels() {
     for (const p of pawns.values()) {
-      const [x, y] = cam.toScreen([p.x, p.y + 26, p.z]);
+      const [x, y] = cam.toScreen([p.x, p.y + 17, p.z]);
       p.chip.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     }
     const me = mine && pawns.get(mine.id);
@@ -369,8 +367,8 @@ export function createBoard(onTravel) {
   const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const gap = (p, x, y) => { const [u, v] = cam.toScreen(p); return Math.hypot(u - x, v - y); };
   const size = () => { const [a] = cam.toScreen([0, 0, 0]), [b] = cam.toScreen([Math.cos(cam.yaw) * 100, 0, -Math.sin(cam.yaw) * 100]); return Math.abs(b - a) / 100; };
-  const overPawn = (x, y) => { const p = moved && pawns.get(moved); return p && go.canAct && gap([p.x, p.y + 12, p.z], x, y) < Math.max(16, 17 * size()); };
-  const overTown = (x, y) => go.find(i => { const [u, v] = spot(i); return gap([u, LAND, v], x, y) < Math.max(16, 24 * size()); }) ?? -1;
+  const overPawn = (x, y) => { const p = moved && pawns.get(moved); return p && go.canAct && gap([p.x, p.y + 7, p.z], x, y) < Math.max(14, 11 * size()); };
+  const overTown = (x, y) => go.find(i => { const [u, v] = spot(i); return gap([u, LAND, v], x, y) < Math.max(16, (OUTER + 2) * size()); }) ?? -1;
   const aim = i => { if (i !== aimed) { aimed = i; wake(); } };
   const keepNear = () => {
     const free = 1 - 0.75 / cam.zoom;
@@ -399,7 +397,7 @@ export function createBoard(onTravel) {
     canvas.style.cursor = 'grabbing';
     if (hand.pawn) {
       const p = pawns.get(moved);
-      [p.x, p.z] = cam.toBoard(x, y, 38);
+      [p.x, p.z] = cam.toBoard(x, y, 33);
       p.held = true;
       p.from = null;
       const near = go.map(i => { const [u, v] = spot(i); return [Math.hypot(u - p.x, v - p.z), i]; }).sort((a, b) => a[0] - b[0])[0];
