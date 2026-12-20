@@ -5,7 +5,7 @@ import * as views from './views.js';
 import { createBoard } from './board.js';
 
 const $ = id => document.getElementById(id);
-const code = () => crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+const code = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
 const address = () => { const q = new URLSearchParams(location.hash.slice(1)); return { game: q.get('g'), player: q.get('p') }; };
 const notice = text => { $('notice').textContent = text; };
 
