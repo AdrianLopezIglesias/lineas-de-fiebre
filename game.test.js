@@ -156,6 +156,23 @@ test('a hand over seven stops the table until someone discards', () => {
   assert.deepEqual([next.step, current(next).id, next.discard.length], ['act', 'b', s.discard.length + 2]);
 });
 
+test('the night waits only for a player with an event that can change it', () => {
+  const after = (tools, others = []) => {
+    const s = calm(['a', 'b'], ['distiller', 'mason']);
+    s.cards = s.cards.filter(c => !TOOLS[c]);
+    s.players[0].tools = tools;
+    s.players[1].tools = others;
+    return apply(s, 'a', { type: 'draw' });
+  };
+  assert.equal(current(after([])).id, 'b');
+  assert.equal(current(after(['tent', 'express'], ['lull'])).id, 'b');
+  const waits = after(['lull']);
+  assert.deepEqual([waits.step, current(waits).id], ['night', 'a']);
+  assert.equal(current(apply(waits, 'a', { type: 'night' })).id, 'b');
+  const used = apply(waits, 'a', { type: 'tool', tool: 'lull' });
+  assert.deepEqual([current(used).id, used.films.at(-1).steps], ['b', []]);
+});
+
 test('events work out of turn, and the archivist brings one back once', () => {
   let s = calm(['a', 'b', 'c'], ['archivist']);
   s.cards = s.cards.filter(c => !TOOLS[c]);

@@ -345,7 +345,7 @@ const PLAY = {
     p.kept = a.tool;
     say(s, `${p.name} recuperó ${TOOLS[a.tool].name}.`);
   },
-  // The turn's two cards. The night follows by itself, as soon as nobody has cards to discard.
+  // The turn's two cards. The night follows by itself, unless someone has to discard or the player can still change it.
   draw(s, p, _, rng) {
     need(s.step === 'act', 'Ya sacaste tus cartas.');
     s.step = 'night';
@@ -432,6 +432,14 @@ function rulesOfPlay(s, p, type) {
   return PLAY;
 }
 
+// Whether this player holds an event that would make a difference tonight.
+function canChangeNight(s, p) {
+  if (s.lull) return false;
+  const guards = s.players.some(o => o.role === 'warden' || (o.role === 'nurse' && s.vaccines.some(Boolean)));
+  const useful = { lull: true, forecast: true, immune: s.discard.length > 0, express: guards };
+  return [...p.tools, p.kept].some(tool => useful[tool]);
+}
+
 export function apply(state, playerId, action, rng = Math.random) {
   const s = structuredClone(state);
   const p = s.players.find(o => o.id === playerId);
@@ -444,7 +452,7 @@ export function apply(state, playerId, action, rng = Math.random) {
   const rules = s.phase === 'lobby' ? LOBBY : rulesOfPlay(s, p, action.type);
   need(Object.hasOwn(rules, action.type), 'Eso no se puede hacer ahora.');
   rules[action.type](s, p, action, rng);
-  if (s.phase === 'play' && s.step === 'night' && !s.forecast && !s.players.some(isOver)) PLAY.night(s);
+  if (s.phase === 'play' && s.step === 'night' && !s.forecast && !s.players.some(isOver) && !canChangeNight(s, current(s))) PLAY.night(s);
   // Where the nurse stands, a color with a vaccine goes away by itself.
   if (s.fever) for (const o of s.players.filter(x => x.role === 'nurse')) {
     const here = s.fever[o.town], gone = [...REGIONS.keys()].filter(region => s.vaccines[region] && here[region]);
