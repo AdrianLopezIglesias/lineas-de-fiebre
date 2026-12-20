@@ -1,6 +1,6 @@
 // The board game on the table: one set of solid pieces, seen from above (2D) or from a chair (3D).
 import { REGIONS, TOWNS, LINKS, BOARD, LANDS } from './map.js';
-import { reachable, current } from './game.js';
+import { current } from './game.js';
 import { createPainter, lathe, plate, BOX, bake, rgb, sheet } from './solid.js';
 import { createCamera, VIEWS } from './camera.js';
 import { icon } from './icons.js';
@@ -25,7 +25,7 @@ function fixedPieces() {
   ];
 }
 
-const K = 2.5;
+const K = 3.5;
 function paper() {
   const c = document.createElement('canvas'), g = c.getContext('2d');
   c.width = BOARD.width * K;
@@ -41,6 +41,7 @@ function printSea() {
   const [c, g] = paper();
   g.strokeStyle = token('soft');
   g.globalAlpha = 0.13;
+  g.lineWidth = 0.6;
   g.beginPath();
   for (let x = 40; x < BOARD.width; x += 100) trace(g, [[x, 0], [x, BOARD.height]]);
   for (let y = 60; y < BOARD.height; y += 100) trace(g, [[0, y], [BOARD.width, y]]);
@@ -72,7 +73,7 @@ function cell(t) {
 
 // A region's outline: its whole shape in its color, minus the same shape made thinner.
 function outline(region) {
-  const [c, g] = paper(), [inner, h] = paper(), width = 2.2;
+  const [c, g] = paper(), [inner, h] = paper(), width = 1.1;
   g.beginPath();
   LANDS.forEach(land => { trace(g, land); g.closePath(); });
   g.clip();
@@ -92,7 +93,7 @@ function printLand() {
   const [c, g] = paper(), ink = token('ink');
   REGIONS.forEach((_, i) => {
     g.shadowColor = token(`r${i}`);
-    g.shadowBlur = 22;
+    g.shadowBlur = 26;
     g.drawImage(outline(i), 0, 0, BOARD.width, BOARD.height);
   });
   g.shadowBlur = 0;
@@ -101,7 +102,7 @@ function printLand() {
     g.lineWidth = width;
     list.forEach(l => { g.beginPath(); trace(g, l); g.stroke(); });
   };
-  lines(LINKS.map(l => l.map(i => [TOWNS[i].x, TOWNS[i].y])), ink, 2);
+  lines(LINKS.map(l => l.map(i => [TOWNS[i].x, TOWNS[i].y])), ink, 1);
   // Each city is a pane of its region's color: the lines stop at its edge.
   for (const t of TOWNS) {
     const circle = new Path2D();
@@ -114,13 +115,13 @@ function printLand() {
     g.globalAlpha = 0.32;
     g.fill(circle);
     g.strokeStyle = ink;
-    g.lineWidth = 1.2;
-    g.globalAlpha = 0.45;
+    g.lineWidth = 0.7;
+    g.globalAlpha = 0.5;
     g.stroke(circle);
   }
   g.globalAlpha = 1;
-  g.font = '600 15.5px system-ui, sans-serif';
-  g.lineWidth = 4;
+  g.font = '500 15.5px system-ui, sans-serif';
+  g.lineWidth = 3;
   g.strokeStyle = token('bg');
   g.fillStyle = ink;
   for (const t of TOWNS) {
@@ -154,7 +155,7 @@ function rings() {
   c.width = 512;
   c.height = 256;
   g.strokeStyle = token('ink');
-  [[0.9, 13], [1, 28]].forEach(([alpha, width], i) => {
+  [[0.9, 6], [1, 15]].forEach(([alpha, width], i) => {
     g.globalAlpha = alpha;
     g.lineWidth = width;
     g.beginPath();
@@ -208,7 +209,7 @@ export function createBoard(onTravel) {
 
   const cubes = REGIONS.map((_, i) => tint(`r${i}`).map(c => (c * 0.72 + 0.28) * 1.3));
   const color = { clinic: tint('ink'), roof: tint('good') };
-  let state = null, mine = null, go = [], aimed = -1, open = false, hand = null, turning = null, asked = false, view = '3d';
+  let state = null, mine = null, moved = null, go = [], aimed = -1, open = false, hand = null, turning = null, asked = false, view = '3d';
   let shown = null, pointed = -1, before = null, last = 0;
   let falling = [], flashes = [];
   const keys = new Set();
@@ -216,18 +217,20 @@ export function createBoard(onTravel) {
 
   const wake = () => { if (!asked) { asked = true; requestAnimationFrame(frame); } };
 
-  // A cube has its own place on the city, so the ones already there never move.
-  function cube(town, n, y) {
+  // The colors on a city, one per cube: its own color first, then what spilled in from other regions.
+  const own = town => TOWNS[town].region;
+  const colorsOf = (town, here) => [own(town), ...REGIONS.keys()].filter((r, i) => !i || r !== own(town)).flatMap(r => Array(here[r]).fill(r));
+  // Cubes stand three to a layer.
+  function cube(town, n, y, region) {
     const [x, z] = spot(town), a = (150 - n * 120) * Math.PI / 180;
-    return { shape: BOX, x: x + Math.cos(a) * 7.5, y, z: z + Math.sin(a) * 7.5, size: [9, 9, 9], turn: 0.4 + n, color: cubes[TOWNS[town].region] };
+    return { shape: BOX, x: x + Math.cos(a) * 7.5, y: y + Math.floor(n / 3) * 9.5, z: z + Math.sin(a) * 7.5, size: [9, 9, 9], turn: 0.4 + n, color: cubes[region] };
   }
 
   function placePieces() {
     const list = [];
     TOWNS.forEach((_, i) => {
       const [x, z] = spot(i);
-      const fever = (shown ?? state.fever)[i];
-      for (let n = 0; n < fever; n++) list.push(cube(i, n, LAND));
+      colorsOf(i, (shown ?? state.fever)[i]).forEach((region, n) => list.push(cube(i, n, LAND, region)));
       if (state.clinics.includes(i)) {
         list.push({ shape: BOX, x: x - 25, y: LAND, z: z - 9, size: [14, 11, 14], color: color.clinic });
         list.push({ shape: SHAPES.roof, x: x - 25, y: LAND + 11, z: z - 9, turn: Math.PI / 4, color: color.roof });
@@ -242,9 +245,9 @@ export function createBoard(onTravel) {
     falling = falling.filter(f => {
       const t = (now - f.start) / 650;
       if (t < 0) return true;
-      if (t < 1) { list.push(cube(f.town, f.n, LAND + 230 * (1 - t * t))); return true; }
-      shown[f.town] = Math.max(shown[f.town], f.n + 1);
-      flashes.push({ town: f.town, light: `r${TOWNS[f.town].region}`, wide: 130, start: now, time: 600 });
+      if (t < 1) { list.push(cube(f.town, f.place, LAND + 230 * (1 - t * t), f.region)); return true; }
+      shown[f.town][f.region] = Math.max(shown[f.town][f.region], f.n + 1);
+      flashes.push({ town: f.town, light: `r${f.region}`, wide: 130, start: now, time: 600 });
       placePieces();
       return false;
     });
@@ -351,7 +354,7 @@ export function createBoard(onTravel) {
   const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const gap = (p, x, y) => { const [u, v] = cam.toScreen(p); return Math.hypot(u - x, v - y); };
   const size = () => { const [a] = cam.toScreen([0, 0, 0]), [b] = cam.toScreen([Math.cos(cam.yaw) * 100, 0, -Math.sin(cam.yaw) * 100]); return Math.abs(b - a) / 100; };
-  const overPawn = (x, y) => { const p = mine && pawns.get(mine.id); return p && go.canAct && gap([p.x, p.y + 20, p.z], x, y) < Math.max(20, 26 * size()); };
+  const overPawn = (x, y) => { const p = moved && pawns.get(moved); return p && go.canAct && gap([p.x, p.y + 20, p.z], x, y) < Math.max(20, 26 * size()); };
   const overTown = (x, y) => go.find(i => { const [u, v] = spot(i); return gap([u, LAND, v], x, y) < Math.max(16, 24 * size()); }) ?? -1;
   const aim = i => { if (i !== aimed) { aimed = i; wake(); } };
   const keepNear = () => {
@@ -380,7 +383,7 @@ export function createBoard(onTravel) {
     hand.moved = true;
     canvas.style.cursor = 'grabbing';
     if (hand.pawn) {
-      const p = pawns.get(mine.id);
+      const p = pawns.get(moved);
       [p.x, p.z] = cam.toBoard(x, y, 44);
       p.held = true;
       p.from = null;
@@ -406,13 +409,13 @@ export function createBoard(onTravel) {
   }
   canvas.onpointerup = e => {
     if (!hand) return;
-    const { pawn, moved } = hand, town = moved ? aimed : overTown(...at(e));
+    const { pawn, moved: dragged } = hand, town = dragged ? aimed : overTown(...at(e));
     hand = null;
     canvas.style.cursor = 'default';
-    if (pawn && moved) { if (town >= 0) travel(town); else settle(); }
+    if (pawn && dragged) { if (town >= 0) travel(town); else settle(); }
     else if (pawn) open = !open;
-    else if (!moved && town >= 0) travel(town);
-    else if (!moved) open = false;
+    else if (!dragged && town >= 0) travel(town);
+    else if (!dragged) open = false;
     wake();
   };
   canvas.onpointercancel = () => { hand = null; aim(-1); settle(); };
@@ -421,7 +424,7 @@ export function createBoard(onTravel) {
     if (shown) return;
     turning = null;
     const [x, y] = at(e), [a, b] = cam.toBoard(x, y);
-    cam.zoom = Math.max(1, Math.min(3.5, cam.zoom * Math.exp(-e.deltaY * 0.0015)));
+    cam.zoom = Math.max(1, Math.min(6, cam.zoom * Math.exp(-e.deltaY * 0.0015)));
     cam.aim();
     const [c, d] = cam.toBoard(x, y);
     cam.x += a - c;
@@ -440,12 +443,14 @@ export function createBoard(onTravel) {
     wake();
   }
 
-  function update(s, me, actions) {
+  // go: the towns that can be clicked now. who: the player whose piece this screen moves.
+  function update(s, me, actions, towns, who) {
     state = s;
     mine = me;
     const acts = s.phase === 'play' && me === current(s);
-    go = acts && s.actions ? reachable(s, me) : [];
-    go.canAct = acts;
+    moved = who;
+    go = [...towns];
+    go.canAct = acts || go.length > 0;
     aimed = -1;
     if (!acts) open = false;
     menu.innerHTML = actions;
@@ -474,7 +479,7 @@ export function createBoard(onTravel) {
     before ??= { yaw, pitch, home, zoom, x, z };
     if (hand) { hand = null; settle(); }
     keys.clear();
-    shown = [...fever];
+    shown = fever.map(here => [...here]);
     falling = [];
     flashes = [];
     aimed = -1;
@@ -501,7 +506,12 @@ export function createBoard(onTravel) {
   }
   function drop(falls) {
     const start = performance.now();
-    falls.forEach(({ town, from, to }, i) => { for (let n = from; n < to; n++) falling.push({ town, n, start: start + i * 120 + (n - from) * 90 }); });
+    falls.forEach(({ town, region, from, to }, i) => {
+      for (let n = from; n < to; n++) {
+        const then = shown[town].map((count, r) => (r === region ? n + 1 : count));
+        falling.push({ town, region, n, place: colorsOf(town, then).lastIndexOf(region), start: start + i * 120 + (n - from) * 90 });
+      }
+    });
     wake();
   }
   function burst(town) {
