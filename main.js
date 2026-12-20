@@ -5,7 +5,7 @@ import * as views from './views.js';
 import { createBoard } from './board.js';
 import { icon } from './icons.js';
 import './tips.js';
-import { playPhase, stopPhase } from './phase.js';
+import { playFilms, stopPhase } from './phase.js';
 
 const $ = id => document.getElementById(id);
 const code = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -15,7 +15,7 @@ const notice = text => { $('notice').textContent = text; };
 let saved = null;
 let busy = false;
 let board = null;
-let playing = ''; // the night on screen right now
+let playing = false; // films are on screen right now
 let aiming = null; // an action waiting for its city, picked on the board
 
 // Redraws while keeping what is typed or chosen, the focus, and where the panel is scrolled.
@@ -43,16 +43,23 @@ function drawGame(s, me) {
   board ??= createBoard(town => { const action = { type: 'travel', ...aiming, town }; aiming = null; return send(action); });
   $('board').replaceWith(board.el);
   board.update(s, me, views.menu(s, me), towns, aiming?.who ?? me.id);
-  showNight(s);
+  showFilms(s);
 }
 
-// Plays each night once per tab. Someone who arrives late sees the first one only if the match is still on its first day.
-function showNight(s) {
-  const key = s.night?.key, place = `feverlines-seen-${address().game}`, seen = sessionStorage.getItem(place);
-  if (!key || key === playing || key === seen) return;
-  if (seen === null && s.day > 1) return sessionStorage.setItem(place, key);
-  playPhase(s, board, () => { playing = ''; sessionStorage.setItem(place, key); });
-  playing = key;
+// Plays each film once per tab, in order. Someone who arrives late sees the first ones only if the match is still on its first day.
+function showFilms(s) {
+  if (playing) return;
+  const place = `feverlines-seen-${address().game}`, [match, n] = (sessionStorage.getItem(place) ?? '').split(':');
+  const seen = match === s.match ? Number(n) : s.day > 1 ? s.filmCount : 0, films = s.films.filter(f => f.n > seen);
+  const mark = () => sessionStorage.setItem(place, `${s.match}:${s.filmCount}`);
+  if (!films.length) return mark();
+  playing = true;
+  playFilms(films, s.players, board, stopped => {
+    playing = false;
+    if (stopped) return;
+    mark();
+    if (saved?.state.films) showFilms(saved.state);
+  });
 }
 
 function draw() {
