@@ -1,73 +1,129 @@
 // The board game on the table: one set of solid pieces, seen from above (2D) or from a chair (3D).
-import { REGIONS, TOWNS, LINKS, BOARD } from './map.js';
+import { REGIONS, TOWNS, LINKS, BOARD, LANDS, BORDERS, RIVERS, PEAKS } from './map.js';
 import { reachable, current } from './game.js';
-import { createPainter, lathe, BOX, bake, rgb, sheet } from './solid.js';
+import { createPainter, lathe, plate, BOX, bake, rgb, sheet } from './solid.js';
 import { createCamera, VIEWS } from './camera.js';
+import { icon } from './icons.js';
 
-export const PAWN_COLORS = ['#2b6cb0', '#2f855a', '#d99a00', '#7446a8', '#26323a', '#f4f5f5'];
-const LAND_COLORS = ['#dcb79c', '#9cc6d3', '#cfaecb', '#d2cb88'];
-const NAMES_AT = [[405, 180], [708, 140], [162, 474], [862, 474]];
-const LAND = 8, DISC = 14;
+const token = name => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+const tint = name => rgb(token(name));
+const LAND = 8, DISC = 13;
 
 const SHAPES = {
-  coast: lathe([[44, 0], [44, 6], [42, 8], [0, 8]]),
-  stop: lathe([[19, 0], [19, 4], [17, 6], [0, 6]]),
-  rim: lathe([[21, 0], [21, 3], [0, 3]]),
-  ring: lathe([[28, 0], [28, 4], [26, 6], [23, 6], [22, 4], [22, 0]], 36),
-  ember: lathe([[6, 0], [6.5, 4], [3, 13], [0, 20]], 6),
-  roof: lathe([[15, 0], [0, 10]], 4),
-  pawn: lathe([[12, 0], [12, 4], [9, 7], [5.5, 12], [4.5, 25], [8, 28], [4, 30], [7, 33], [8.5, 38], [7, 43], [4, 46], [0, 47]]),
+  stop: lathe([[13, 0], [13, 3], [12, 5], [0, 5]]),
+  rim: lathe([[16, 0], [16, 2], [15, 3], [0, 3]]),
+  ring: lathe([[23, 0], [23, 4], [21, 6], [19, 6], [18, 4], [18, 0]], 36),
+  ember: lathe([[4.6, 0], [5, 3], [2.4, 11], [0, 17]], 6),
+  roof: lathe([[12, 0], [0, 9]], 4),
+  peak: lathe([[15, 0], [7, 11], [0, 22]], 5),
+  snow: lathe([[6, 12.8], [0, 22.6]], 5),
+  pawn: lathe([[10, 0], [10, 4], [7.5, 6], [4.6, 10], [3.8, 21], [7, 24], [3.4, 26], [6, 28], [7.2, 32], [6, 37], [3.4, 39], [0, 40]]),
 };
-const COLORS = Object.fromEntries(Object.entries({
-  frame: '#33454d', sea: '#c3d5da', ink: '#1c2c33', white: '#f7f9f9', fever: '#e03a1e', go: '#ffc21a', aim: '#ffffff',
-}).map(([k, v]) => [k, rgb(v)]));
 
 const spot = i => [TOWNS[i].x - BOARD.width / 2, TOWNS[i].y - BOARD.height / 2];
+const centered = ([x, y]) => [x - BOARD.width / 2, y - BOARD.height / 2];
 
 function fixedPieces() {
-  const pieces = [
-    { shape: BOX, y: -26, size: [BOARD.width + 36, 22, BOARD.height + 36], color: COLORS.frame },
-    { shape: BOX, y: -8, size: [BOARD.width, 8, BOARD.height], color: COLORS.sea },
+  const rock = tint('land').map(c => c * 1.35);
+  return [
+    { shape: BOX, y: -26, size: [BOARD.width + 24, 22, BOARD.height + 24], color: tint('line') },
+    { shape: BOX, y: -8, size: [BOARD.width, 8, BOARD.height], color: tint('sea') },
+    ...LANDS.map(land => ({ shape: plate(land.map(centered), LAND), color: tint('land') })),
+    ...PEAKS.map(centered).flatMap(([x, z], i) => {
+      const at = { x, z, y: LAND, turn: i, size: [1, 0.8 + i % 3 * 0.2, 1] };
+      return [{ ...at, shape: SHAPES.peak, color: rock }, { ...at, shape: SHAPES.snow, color: tint('ink') }];
+    }),
+    ...TOWNS.flatMap((t, i) => {
+      const [x, z] = spot(i);
+      return [{ shape: SHAPES.rim, x, y: LAND, z, color: tint(`r${t.region}`) }, { shape: SHAPES.stop, x, y: LAND, z, color: tint('ink') }];
+    }),
   ];
-  TOWNS.forEach((t, i) => {
-    const [x, z] = spot(i);
-    pieces.push({ shape: SHAPES.coast, x, z, color: rgb(LAND_COLORS[t.region]) });
-    pieces.push({ shape: SHAPES.rim, x, y: LAND, z, color: COLORS.ink }, { shape: SHAPES.stop, x, y: LAND, z, color: COLORS.white });
-  });
-  for (const [a, b] of LINKS.filter(([a, b]) => TOWNS[a].region === TOWNS[b].region)) {
-    const [x, z] = spot(a), [u, v] = spot(b);
-    pieces.push({ shape: BOX, x: (x + u) / 2, z: (z + v) / 2, size: [Math.hypot(u - x, v - z), LAND, 84], turn: -Math.atan2(v - z, u - x), color: rgb(LAND_COLORS[TOWNS[a].region]) });
-  }
-  return pieces;
 }
 
-// Rails and names, printed on the board.
-function print() {
-  const c = document.createElement('canvas'), g = c.getContext('2d'), k = 2.5;
-  c.width = BOARD.width * k;
-  c.height = BOARD.height * k;
-  g.scale(k, k);
-  g.strokeStyle = 'rgb(28 44 51 / .75)';
-  g.lineWidth = 4;
-  for (const [a, b] of LINKS) {
+const K = 2.5;
+function paper() {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = BOARD.width * K;
+  c.height = BOARD.height * K;
+  g.scale(K, K);
+  g.lineJoin = g.lineCap = 'round';
+  return [c, g];
+}
+const trace = (g, points) => points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+
+// The oceans: a chart grid and shallows along the coast.
+function printSea() {
+  const [c, g] = paper();
+  g.strokeStyle = token('soft');
+  g.globalAlpha = 0.13;
+  g.beginPath();
+  for (let x = 40; x < BOARD.width; x += 100) trace(g, [[x, 0], [x, BOARD.height]]);
+  for (let y = 60; y < BOARD.height; y += 100) trace(g, [[0, y], [BOARD.width, y]]);
+  g.stroke();
+  g.strokeStyle = token('r1');
+  g.globalAlpha = 0.1;
+  for (const width of [64, 40, 18]) for (const land of LANDS) {
+    g.lineWidth = width;
     g.beginPath();
-    g.moveTo(TOWNS[a].x, TOWNS[a].y);
-    g.lineTo(TOWNS[b].x, TOWNS[b].y);
+    trace(g, land);
     g.stroke();
   }
-  g.textAlign = 'center';
-  g.fillStyle = 'rgb(28 44 51 / .5)';
-  g.font = '700 26px system-ui, sans-serif';
-  REGIONS.forEach((r, i) => g.fillText(r.name, ...NAMES_AT[i]));
-  g.font = '700 18px system-ui, sans-serif';
-  g.lineJoin = 'round';
-  g.lineWidth = 5;
-  TOWNS.forEach(t => {
-    g.strokeStyle = LAND_COLORS[t.region];
-    g.strokeText(t.name, t.x, t.y + 39);
-    g.fillStyle = '#1c2c33';
-    g.fillText(t.name, t.x, t.y + 39);
-  });
+  return c;
+}
+
+// Each spot of land takes the tint of its nearest town's region.
+function regionTint() {
+  const c = document.createElement('canvas'), step = 4, g = c.getContext('2d');
+  c.width = BOARD.width / step;
+  c.height = BOARD.height / step;
+  const image = g.createImageData(c.width, c.height), tints = REGIONS.map((_, i) => tint(`r${i}`).map(v => v * 255));
+  for (let i = 0; i < c.width * c.height; i++) {
+    const x = i % c.width * step, y = Math.floor(i / c.width) * step;
+    let best = Infinity, region = 0;
+    for (const t of TOWNS) { const d = (t.x - x) ** 2 + (t.y - y) ** 2; if (d < best) { best = d; region = t.region; } }
+    image.data.set([...tints[region], 120], i * 4);
+  }
+  g.putImageData(image, 0, 0);
+  return c;
+}
+
+function printLand() {
+  const [c, g] = paper(), ink = token('ink');
+  g.save();
+  g.beginPath();
+  LANDS.forEach(land => { trace(g, land); g.closePath(); });
+  g.clip();
+  g.drawImage(regionTint(), 0, 0, BOARD.width, BOARD.height);
+  const lines = (list, color, width, dash = []) => {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.setLineDash(dash);
+    list.forEach(l => { g.beginPath(); trace(g, l); g.stroke(); });
+    g.setLineDash([]);
+  };
+  g.globalAlpha = 0.8;
+  lines(RIVERS, token('sea'), 3);
+  g.globalAlpha = 0.35;
+  lines(BORDERS, ink, 1.5, [2, 5]);
+  g.restore();
+  g.globalAlpha = 0.75;
+  lines(LANDS.map(l => [...l, l[0]]), token('soft'), 1.5);
+  const rails = LINKS.map(l => l.map(i => [TOWNS[i].x, TOWNS[i].y]));
+  g.globalAlpha = 0.9;
+  lines(rails, token('bg'), 6);
+  g.globalAlpha = 0.85;
+  lines(rails, ink, 2);
+  g.globalAlpha = 1;
+  g.font = '600 15.5px system-ui, sans-serif';
+  g.lineWidth = 4;
+  g.strokeStyle = token('bg');
+  g.fillStyle = ink;
+  for (const t of TOWNS) {
+    const [dx, dy, align] = { r: [21, 5, 'left'], l: [-21, 5, 'right'], t: [0, -21, 'center'], b: [0, 31, 'center'] }[t.side];
+    g.textAlign = align;
+    g.strokeText(t.name, t.x + dx, t.y + dy);
+    g.fillText(t.name, t.x + dx, t.y + dy);
+  }
   return c;
 }
 
@@ -75,8 +131,8 @@ function smudge() {
   const c = document.createElement('canvas'), g = c.getContext('2d');
   c.width = c.height = 64;
   const fade = g.createRadialGradient(32, 32, 4, 32, 32, 32);
-  fade.addColorStop(0, 'rgb(20 32 38 / .5)');
-  fade.addColorStop(1, 'rgb(20 32 38 / 0)');
+  fade.addColorStop(0, 'rgb(0 8 12 / .6)');
+  fade.addColorStop(1, 'rgb(0 8 12 / 0)');
   g.fillStyle = fade;
   g.fillRect(0, 0, 64, 64);
   return c;
@@ -87,7 +143,7 @@ function standing(s) {
   return new Map(s.players.map((p, i) => {
     const here = s.players.filter(o => o.town === p.town), n = here.indexOf(p), row = Math.floor(n / 3);
     const wide = Math.min(3, here.length - row * 3), [x, z] = spot(p.town);
-    return [p.id, { x: x + (n % 3 - (wide - 1) / 2) * 40, z: z - 32 - row * 42, color: PAWN_COLORS[i] }];
+    return [p.id, { x: x + (n % 3 - (wide - 1) / 2) * 34, z: z - 24 - row * 36 }];
   }));
 }
 
@@ -96,19 +152,22 @@ export function createBoard(onTravel) {
   const el = document.createElement('div');
   el.className = 'board';
   el.innerHTML = `<canvas aria-label="Tablero"></canvas><div class="chips"></div><div class="menu" hidden></div>
-    <div class="views"><button data-view="2d">2D</button><button data-view="3d">3D</button><button data-view="center">Centrar</button></div>`;
+    <div class="views panel">${[['2d', 'flat', 'Vista 2D'], ['3d', 'cube', 'Vista 3D'], ['center', 'target', 'Centrar el tablero']]
+    .map(([v, i, tip]) => `<button data-view="${v}" data-tip="${tip}" aria-label="${tip}">${icon(i)}</button>`).join('')}</div>`;
   const [canvas, chips, menu, views] = el.children;
   const painter = createPainter(canvas);
   if (!painter) {
-    el.innerHTML = '<p class="card">Este navegador no puede dibujar el tablero. Podés viajar desde el panel.</p>';
+    el.innerHTML = '<p class="card">Este navegador no puede dibujar el tablero.</p>';
     return { el, update() {} };
   }
-  const cam = createCamera(BOARD.width + 36, BOARD.height + 36);
-  const fixed = painter.solids(), pieces = painter.solids(), people = painter.solids(), words = painter.flats(), shadows = painter.flats();
+  const cam = createCamera(BOARD.width * 0.9, BOARD.height + 24);
+  const fixed = painter.solids(), pieces = painter.solids(), people = painter.solids(), words = painter.flats(), waves = painter.flats(), shadows = painter.flats();
   fixed.fill(bake(fixedPieces()));
   words.fill(new Float32Array(sheet(0, 0, BOARD.width, BOARD.height, LAND + 0.4)));
-  const printed = painter.image(print()), shade = painter.image(smudge());
+  waves.fill(new Float32Array(sheet(0, 0, BOARD.width, BOARD.height, 0.4)));
+  const printed = painter.image(printLand()), sea = painter.image(printSea()), shade = painter.image(smudge());
 
+  const color = { fever: tint('danger'), go: tint('accent'), aim: tint('ink'), clinic: tint('ink'), roof: tint('good') };
   let state = null, mine = null, go = [], aimed = -1, open = false, hand = null, turning = null, asked = false, view = '3d';
   const pawns = new Map();
 
@@ -119,13 +178,13 @@ export function createBoard(onTravel) {
     TOWNS.forEach((_, i) => {
       const [x, z] = spot(i);
       for (let n = 0; n < state.fever[i]; n++) {
-        const a = n * 2 * Math.PI / 3 + Math.PI / 2, r = state.fever[i] > 1 ? 9 : 0;
-        list.push({ shape: SHAPES.ember, x: x + Math.cos(a) * r, y: DISC, z: z + Math.sin(a) * r, turn: i + n, color: COLORS.fever });
+        const a = n * 2 * Math.PI / 3 + Math.PI / 2, r = state.fever[i] > 1 ? 6.5 : 0;
+        list.push({ shape: SHAPES.ember, x: x + Math.cos(a) * r, y: DISC, z: z + Math.sin(a) * r, turn: i + n, color: color.fever });
       }
-      if (go.includes(i)) list.push({ shape: SHAPES.ring, x, y: LAND, z, size: i === aimed ? [1.25, 2, 1.25] : [1, 1, 1], color: i === aimed ? COLORS.aim : COLORS.go });
+      if (go.includes(i)) list.push({ shape: SHAPES.ring, x, y: LAND, z, size: i === aimed ? [1.25, 2, 1.25] : [1, 1, 1], color: i === aimed ? color.aim : color.go });
       if (state.clinics.includes(i)) {
-        list.push({ shape: BOX, x: x + 36, y: LAND, z, size: [18, 13, 18], color: COLORS.white });
-        list.push({ shape: SHAPES.roof, x: x + 36, y: LAND + 13, z, turn: Math.PI / 4, color: COLORS.ink });
+        list.push({ shape: BOX, x: x - 25, y: LAND, z: z - 9, size: [14, 11, 14], color: color.clinic });
+        list.push({ shape: SHAPES.roof, x: x - 25, y: LAND + 11, z: z - 9, turn: Math.PI / 4, color: color.roof });
       }
     });
     pieces.fill(bake(list));
@@ -152,12 +211,13 @@ export function createBoard(onTravel) {
     }
     cam.aim();
     people.fill(bake([...pawns.values()].map(p => ({ shape: SHAPES.pawn, x: p.x, y: p.y, z: p.z, color: p.color }))));
-    const dark = [...pawns.values()].map(p => sheet(p.x + 5, p.z - 3, 46, 40, LAND + 0.8));
-    state.clinics.forEach(i => { const [x, z] = spot(i); dark.push(sheet(x + 40, z - 3, 46, 42, LAND + 0.8)); });
+    const dark = [...pawns.values()].map(p => sheet(p.x + 4, p.z - 2, 38, 32, LAND + 0.8));
+    state.clinics.forEach(i => { const [x, z] = spot(i); dark.push(sheet(x - 22, z - 11, 38, 34, LAND + 0.8)); });
     shadows.fill(new Float32Array(dark.flat()));
     const m = cam.matrix();
     painter.begin();
     painter.solid(m, fixed);
+    painter.flat(m, sea, waves);
     painter.flat(m, printed, words);
     painter.flat(m, shade, shadows);
     painter.solid(m, pieces, people);
@@ -167,7 +227,7 @@ export function createBoard(onTravel) {
 
   function placeLabels() {
     for (const p of pawns.values()) {
-      const [x, y] = cam.toScreen([p.x, p.y + 50, p.z]);
+      const [x, y] = cam.toScreen([p.x, p.y + 42, p.z]);
       p.chip.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     }
     const me = mine && pawns.get(mine.id);
@@ -193,8 +253,8 @@ export function createBoard(onTravel) {
   const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const gap = (p, x, y) => { const [u, v] = cam.toScreen(p); return Math.hypot(u - x, v - y); };
   const size = () => { const [a] = cam.toScreen([0, 0, 0]), [b] = cam.toScreen([Math.cos(cam.yaw) * 100, 0, -Math.sin(cam.yaw) * 100]); return Math.abs(b - a) / 100; };
-  const overPawn = (x, y) => { const p = mine && pawns.get(mine.id); return p && go.canAct && gap([p.x, p.y + 24, p.z], x, y) < Math.max(20, 28 * size()); };
-  const overTown = (x, y) => go.find(i => { const [u, v] = spot(i); return gap([u, LAND, v], x, y) < Math.max(18, 30 * size()); }) ?? -1;
+  const overPawn = (x, y) => { const p = mine && pawns.get(mine.id); return p && go.canAct && gap([p.x, p.y + 20, p.z], x, y) < Math.max(20, 26 * size()); };
+  const overTown = (x, y) => go.find(i => { const [u, v] = spot(i); return gap([u, LAND, v], x, y) < Math.max(16, 24 * size()); }) ?? -1;
   const aim = i => { if (i !== aimed) { aimed = i; placePieces(); wake(); } };
   const keepNear = () => {
     const free = 1 - 1 / cam.zoom;
@@ -225,7 +285,7 @@ export function createBoard(onTravel) {
       p.held = true;
       p.from = null;
       const near = go.map(i => { const [u, v] = spot(i); return [Math.hypot(u - p.x, v - p.z), i]; }).sort((a, b) => a[0] - b[0])[0];
-      aim(near && near[0] < 55 ? near[1] : -1);
+      aim(near && near[0] < 42 ? near[1] : -1);
     } else if (view === '3d' && !hand.slide) {
       cam.yaw -= (x - hand.lastX) * 0.005;
       cam.pitch = Math.max(0.5, Math.min(1.4, cam.pitch + (y - hand.lastY) * 0.004));
@@ -295,8 +355,9 @@ export function createBoard(onTravel) {
       if (!pawns.has(p.id)) {
         const chip = document.createElement('span');
         chip.textContent = [...p.name].slice(0, 2).join('');
+        chip.style.setProperty('--own', `var(--p${i})`);
         chips.append(chip);
-        pawns.set(p.id, { ...to, y: LAND, color: rgb(PAWN_COLORS[i]), chip });
+        pawns.set(p.id, { ...to, y: LAND, color: tint(`p${i}`), chip });
       }
       pawns.get(p.id).chip.className = s.phase === 'play' && p === current(s) ? 'now' : '';
     });

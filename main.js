@@ -3,6 +3,8 @@ import { newGame, apply, RuleError } from './game.js';
 import { read, readRev, write, isLocal } from './store.js';
 import * as views from './views.js';
 import { createBoard } from './board.js';
+import { icon } from './icons.js';
+import './tips.js';
 
 const $ = id => document.getElementById(id);
 const code = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -16,18 +18,18 @@ let board = null;
 // Redraws while keeping what is typed or chosen, the focus, and where the panel is scrolled.
 function paint(html) {
   const fields = [...$('app').querySelectorAll('input[id], select[id]:not(#want)')].map(f => [f.id, f.value]);
-  const focus = document.activeElement?.id, scroll = document.querySelector('.column')?.scrollTop;
+  const focus = document.activeElement?.id, scroll = document.querySelector('.west')?.scrollTop;
   $('app').innerHTML = html;
   for (const [id, value] of fields) {
     const f = $(id);
     if (f && (f.tagName === 'INPUT' || [...f.options].some(o => o.value === value))) f.value = value;
   }
   if (focus) $(focus)?.focus();
-  if (scroll) document.querySelector('.column')?.scrollTo(0, scroll);
+  if (scroll) document.querySelector('.west')?.scrollTo(0, scroll);
 }
 
 function drawGame(s, me) {
-  $('top').innerHTML = `${views.meters(s)}<button id="show-rules">Reglas</button><button id="show-links">Enlaces</button>`;
+  $('top').innerHTML = '';
   paint(views.game(s, me));
   board ??= createBoard(town => send({ type: 'travel', town }));
   $('board').replaceWith(board.el);
@@ -41,7 +43,7 @@ function draw() {
   if (!saved) { $('top').innerHTML = ''; return paint(views.missing()); }
   const s = saved.state, me = s.players.find(p => p.id === player);
   if (me && s.phase !== 'lobby') { document.body.classList.add('playing'); return drawGame(s, me); }
-  $('top').innerHTML = me ? '<button id="show-links">Ver enlaces</button>' : '';
+  $('top').innerHTML = me ? views.topbar() : '';
   paint(!me ? views.join(s) : views.lobby(s, me));
 }
 
@@ -89,34 +91,46 @@ async function create(name) {
 document.addEventListener('submit', async e => {
   e.preventDefault();
   if (e.target.id === 'create') create($('name').value);
-  if (e.target.id === 'travel') send({ type: 'travel', town: Number($('stop').value) });
-  if (e.target.id === 'trade') send(JSON.parse($('swap').value));
   if (e.target.id === 'join') {
     const id = code();
     if (await send({ type: 'join', id, name: $('name').value })) location.hash = `g=${address().game}&p=${id}`;
   }
 });
 
+// Copies where the browser only allows its modern way on https.
+function copyOld(text, near) {
+  const field = document.createElement('textarea');
+  field.value = text;
+  near.after(field);
+  field.select();
+  const done = document.execCommand('copy');
+  field.remove();
+  return done;
+}
+
 function press(el) {
   const action = JSON.parse(el.dataset.do);
-  el.closest('[data-tool]')?.querySelectorAll('[data-field]').forEach(f => {
+  el.closest('[data-tool]')?.querySelectorAll('select[data-field], [data-field]:checked').forEach(f => {
     action[f.dataset.field] = f.dataset.field === 'who' ? f.value : Number(f.value);
   });
   send(action);
 }
 
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-do], [data-copy], [data-close], #show-links, #show-rules');
-  if (!el) return;
-  if (el.dataset.do) press(el);
-  else if (el.id === 'show-links') { $('links').innerHTML = views.links(saved.state); $('links').showModal(); }
-  else if (el.id === 'show-rules') { $('links').innerHTML = `${views.rules()}<button data-close>Cerrar</button>`; $('links').showModal(); }
-  else if ('close' in el.dataset) $('links').close();
-  else {
-    try { await navigator.clipboard.writeText(el.dataset.copy); el.textContent = 'Copiado'; } catch { el.previousElementSibling.select(); }
-  }
+  const el = e.target.closest('[data-do], [data-open], [data-copy], [data-close]');
+  if (!el || el.getAttribute('aria-disabled')) return;
+  const { open, copy } = el.dataset;
+  if (el.dataset.do) { $('window').close(); press(el); }
+  else if (open) {
+    const { state } = saved;
+    $('window').innerHTML = views.dialog(open, state, state.players.find(p => p.id === address().player));
+    $('window').showModal();
+  } else if (copy) {
+    try { await navigator.clipboard.writeText(copy); } catch { if (!copyOld(copy, el)) return; }
+    el.innerHTML = icon('check');
+  } else $('window').close();
 });
-document.addEventListener('change', e => { if (e.target.id === 'want') send({ type: 'want', role: e.target.value }); });
+$('window').addEventListener('click', e => { if (e.target === e.currentTarget) e.target.close(); });
 
 let offline = false;
 async function refresh(force) {
@@ -133,7 +147,7 @@ async function refresh(force) {
   }
 }
 
-addEventListener('hashchange', () => { $('links').close(); notice(''); refresh(true); });
+addEventListener('hashchange', () => { $('window').close(); notice(''); refresh(true); });
 document.addEventListener('visibilitychange', () => refresh());
 setInterval(refresh, 2000);
 await refresh(true);

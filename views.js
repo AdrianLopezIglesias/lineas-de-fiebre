@@ -1,130 +1,137 @@
-// Each screen as HTML. Buttons carry the action they send in data-do; main.js listens for them.
+// Each screen as HTML. Icons speak and data-tip explains them; data-do carries the action a button sends,
+// data-open the dialog it opens. main.js listens for both.
 import { REGIONS, TOWNS } from './map.js';
-import { LEVELS, ROLES, TOOLS, RATES, MAX_PLAYERS, MAX_PANIC, current, whyNot, reachable, samplesNeeded } from './game.js';
-import { PAWN_COLORS } from './board.js';
+import { LEVELS, ROLES, TOOLS, RATES, MAX_PLAYERS, MAX_PANIC, current, whyNot, samplesNeeded } from './game.js';
+import { icon } from './icons.js';
 
 export const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const options = (list, chosen) => list.map(([v, t]) => `<option value="${esc(v)}" ${v === chosen ? 'selected' : ''}>${esc(t)}</option>`).join('');
-const strain = i => `<span class="strain" style="background:var(--r${i})"></span>${REGIONS[i].strain}`;
-const act = (text, action, why = '', pressed) =>
-  `<button data-do="${esc(JSON.stringify(action))}" ${why ? `disabled title="${esc(why)}"` : ''} ${pressed === undefined ? '' : `aria-pressed="${pressed}"`}>${text}</button>`;
+const each = (n, draw) => Array.from({ length: n }, (_, i) => draw(i)).join('');
+const tip = text => `data-tip="${esc(text)}" aria-label="${esc(text)}"`;
 
-export const home = () => `<div class="page"><section class="card main"><h1>Frenen la fiebre en equipo</h1>
-  <p>Un juego cooperativo para hasta ${MAX_PLAYERS} amigos. Viajen en tren, traten los pueblos y hagan cuatro vacunas antes de que gane el pánico.</p>
-  <form id="create" class="row"><input id="name" maxlength="16" required aria-label="Tu nombre" placeholder="Tu nombre" autocomplete="off"><button>Crear partida</button></form></section>
-  ${rules()}</div>`;
+// A button that is only an icon. With why, it is off, and its tooltip says the reason.
+function btn(name, text, attrs, { why = '', on, extra = '', cls = '' } = {}) {
+  return `<button type="button" class="${cls}" ${attrs} ${tip(why ? `${text}. ${why}` : text)} ${why ? 'aria-disabled="true"' : ''} ${on === undefined ? '' : `aria-pressed="${on}"`}>${icon(name)}${extra}</button>`;
+}
+const act = (name, text, action, more) => btn(name, text, `data-do="${esc(JSON.stringify(action))}"`, more);
+const open = (name, text, dialog, more) => btn(name, text, `data-open="${dialog}"`, more);
+const submit = (name, text) => `<button ${tip(text)} class="go">${icon(name)}</button>`;
+const stat = (name, text, value, cls = '') => `<span class="stat ${cls}" ${tip(text)}>${icon(name)}${value}</span>`;
 
-export const rules = () => `<section class="card"><h2>Cómo se juega</h2><ul class="list">
-  <li>Ganan cuando están hechas las cuatro vacunas. Pierden si el pánico llega a ${MAX_PANIC} o se acaban los días.</li>
-  <li>En tu turno tenés cuatro acciones: viajar, tratar, tomar una muestra, intercambiar, construir una clínica (cuesta dos) o hacer una vacuna.</li>
-  <li>Las muestras salen de pueblos con fiebre, una por turno. Con cinco de una cepa se hace su vacuna, en cualquier clínica.</li>
-  <li>Cada turno termina con una noche, y la fiebre sube en algunos pueblos. Si un pueblo en 3 vuelve a subir, se desborda: suben sus vecinos y crece el pánico.</li>
-  <li>Con la vacuna, un solo tratamiento limpia un pueblo. Una región con vacuna y sin fiebre queda a salvo para siempre.</li>
-  <li>También hay trenes directos de una clínica a otra. Las herramientas no gastan acciones.</li></ul></section>`;
-
-const people = s => `<ul class="list">${s.players.map(p => `<li class="row between"><span>${esc(p.name)}</span><a href="${linkOf(p)}">Seguir como ${esc(p.name)}</a></li>`).join('')}</ul>`;
+const strain = (i, text, value = '') => `<span class="stat" style="color:var(--r${i})" ${tip(text)}>${icon(`strain${i}`)}<b>${value}</b></span>`;
+const own = (s, p) => `style="--own:var(--p${s.players.indexOf(p)})"`;
 const gameId = () => new URLSearchParams(location.hash.slice(1)).get('g');
 const linkOf = p => `${location.href.split('#')[0]}#g=${gameId()}${p ? `&p=${p.id}` : ''}`;
+const nameForm = (id, name, text) => `<form id="${id}" class="row"><input id="name" maxlength="16" required aria-label="Tu nombre" placeholder="Nombre" autocomplete="off">${submit(name, text)}</form>`;
 
-export const join = s => `<div class="page">
-  ${s.phase === 'lobby' && s.players.length < MAX_PLAYERS ? `<section class="card main"><h1>Unirse a la partida</h1>
-  <form id="join" class="row"><input id="name" maxlength="16" required aria-label="Tu nombre" placeholder="Tu nombre" autocomplete="off"><button>Unirme</button></form></section>`
-    : `<section class="card main"><h1>${s.phase === 'lobby' ? 'La partida está completa' : 'La partida ya empezó'}</h1><p>Solo pueden seguir sus jugadores.</p></section>`}
-  <section class="card"><h2>¿Ya estás jugando?</h2>${people(s)}</section></div>`;
+export const home = () => `<div class="page"><section class="card main"><h1>Líneas de Fiebre</h1>${nameForm('create', 'play', 'Crear partida')}</section></div>`;
 
-export const missing = () => `<div class="page"><section class="card main"><h1>No se encontró la partida</h1><p>Revisá el enlace o empezá una partida nueva.</p><p><a href="./">Crear una partida</a></p></section></div>`;
+export const join = s => `<div class="page"><section class="card main"><h1>Líneas de Fiebre</h1>
+  ${s.phase === 'lobby' && s.players.length < MAX_PLAYERS ? nameForm('join', 'play', 'Unirse a la partida') : `<p>${s.phase === 'lobby' ? 'La partida está completa.' : 'La partida ya empezó.'}</p>`}
+  <ul class="list">${s.players.map(p => `<li><a class="player" ${own(s, p)} href="${linkOf(p)}" ${tip(`Seguir como ${p.name}`)}><i class="dot"></i>${esc(p.name)}${icon('play')}</a></li>`).join('')}</ul></section></div>`;
 
-const linkRow = (title, p) => `<li class="row"><span>${title}</span><input readonly aria-label="${title}" value="${esc(linkOf(p))}"><button data-copy="${esc(linkOf(p))}">Copiar</button></li>`;
-export const links = s => `<h2>Enlaces</h2><ul class="list">${s.phase === 'lobby' ? linkRow('Invitar amigos') : ''}
-  ${s.players.map(p => linkRow(esc(p.name), p)).join('')}</ul><p class="soft">El enlace de cada jugador es su entrada: abrilo en cualquier dispositivo para seguir como ese jugador.</p>
-  <button data-close>Cerrar</button>`;
+export const missing = () => `<div class="page"><section class="card main"><h1>No se encontró la partida</h1><p><a href="./">Crear una partida</a></p></section></div>`;
+
+const copy = (text, p) => btn('copy', text, `data-copy="${esc(linkOf(p))}"`);
+export const topbar = () => open('help', 'Reglas', 'rules') + open('link', 'Enlaces de los jugadores', 'links');
 
 export function lobby(s, me) {
-  const host = me === s.players[0], picking = s.roleMode === 'pick';
-  const toggles = (key, list) => `<div class="row">${list.map(([v, t]) => act(t, { type: 'setup', [key]: v }, host ? '' : 'Solo quien creó la partida cambia la configuración.', s[key] === v)).join('')}</div>`;
-  const role = p => {
-    if (!picking) return '<span class="soft">Rol al azar</span>';
-    if (p !== me) return `<span class="soft">${p.wants ? ROLES[p.wants].name : 'Rol al azar'}</span>`;
-    const free = Object.entries(ROLES).filter(([r]) => !s.players.some(o => o !== me && o.wants === r));
-    return `<select id="want" aria-label="Tu rol">${options([['', 'Rol al azar'], ...free.map(([r, x]) => [r, x.name])], p.wants)}</select>`;
-  };
-  const level = LEVELS[s.level];
-  return `<div class="page"><section class="card main"><h1>Sala de espera</h1>
-    <ul class="list">${s.players.map(p => `<li class="row between"><b>${esc(p.name)}${p === me ? ' (vos)' : ''}</b>${role(p)}
-      ${host && p !== me ? act('Quitar', { type: 'remove', id: p.id }) : ''}</li>`).join('')}</ul>
-    <p class="soft">${s.players.length} de ${MAX_PLAYERS} jugadores.</p>
-    ${host ? act('Empezar partida', { type: 'start' }) : `<p>Esperando a que ${esc(s.players[0].name)} empiece la partida.</p>`}</section>
-    <section class="card"><h2>Configuración</h2>
-      ${toggles('roleMode', [['random', 'Roles al azar'], ['pick', 'Cada uno elige']])}
-      ${toggles('level', Object.entries(LEVELS).map(([v, l]) => [v, l.name]))}
-      <p class="soft">${level.name}: ${level.days} días y ${level.flares} brotes.</p></section>
-    <section class="card"><ul class="list">${linkRow('Invitar amigos')}${linkRow('Tu enlace', me)}</ul></section>
-    ${picking ? `<section class="card"><h2>Roles</h2><ul class="list">${Object.values(ROLES).map(r => `<li><b>${r.name}.</b> ${r.text}</li>`).join('')}</ul></section>` : ''}
-    ${rules()}</div>`;
+  const host = me === s.players[0], picking = s.roleMode === 'pick', why = host ? '' : 'Solo quien creó la partida lo cambia.';
+  const set = (key, value, name, text, extra) => act(name, text, { type: 'setup', [key]: value }, { why, on: s[key] === value, extra });
+  return `<div class="page"><section class="card main"><div class="row between"><h1>Sala de espera</h1>${stat('people', 'Jugadores', `${s.players.length}/${MAX_PLAYERS}`)}</div>
+    <ul class="list">${s.players.map(p => `<li class="player" ${own(s, p)}><i class="dot"></i><span class="grow">${p === me ? `<b>${esc(p.name)}</b>` : esc(p.name)}</span>
+      ${stat(picking && p.wants ? p.wants : 'dice', picking && p.wants ? ROLES[p.wants].name : 'Rol al azar', '')}
+      ${copy(`Copiar el enlace de ${p.name}`, p)}${host && p !== me ? act('close', `Quitar a ${p.name}`, { type: 'remove', id: p.id }) : ''}</li>`).join('')}</ul>
+    <div class="row between">${btn('link', 'Copiar la invitación', `data-copy="${esc(linkOf())}"`)}
+      ${act('play', 'Empezar partida', { type: 'start' }, { why, cls: 'go' })}</div></section>
+    <section class="card"><div class="row between"><div class="row">${set('roleMode', 'random', 'dice', 'Roles al azar')}${set('roleMode', 'pick', 'pick', 'Cada uno elige su rol')}</div>
+      <div class="row">${Object.entries(LEVELS).map(([v, l], i) => set('level', v, 'flare', `${l.name}: ${l.days} días, ${l.flares} brotes`, each(i, () => icon('flare')))).join('')}</div></div>
+      ${picking ? `<div class="roles">${Object.entries(ROLES).map(([id, r]) => {
+    const other = s.players.find(p => p !== me && p.wants === id);
+    return act(id, `${r.name}. ${r.text}`, { type: 'want', role: me.wants === id ? '' : id }, { why: other ? `Lo eligió ${other.name}.` : '', on: me.wants === id });
+  }).join('')}</div>` : ''}</section></div>`;
 }
+
+const FIRST = [['panic', `Pierden si el pánico llega a ${MAX_PANIC} o se acaban los días.`], ['won', 'Ganan con las cuatro vacunas hechas.']];
+const RULES = [
+  ...FIRST,
+  ['treat', 'Tratar baja la fiebre en uno. Con la vacuna, la limpia toda.'],
+  ['sample', 'Tomar una muestra, donde hay fiebre. Una por turno.'],
+  ['vial', 'Hacer una vacuna: cinco muestras iguales, en una clínica.'],
+  ['clinic', 'Construir una clínica cuesta dos acciones. Hay trenes directos entre clínicas.'],
+  ['trade', 'Intercambiar una muestra, en la misma ciudad.'],
+  ['night', 'Cada turno termina con una noche: la fiebre sube en algunas ciudades.'],
+  ['flare', 'Una ciudad con tres que vuelve a subir se desborda a sus vecinas y suma pánico.'],
+  ['check', 'Una región con vacuna y sin fiebre queda a salvo para siempre.'],
+];
 
 function trades(s, me) {
-  const list = [];
-  for (const o of s.players) for (const i of REGIONS.keys()) for (const [from, to] of [[me, o], [o, me]]) {
+  return s.players.filter(o => o !== me).map(o => [o, REGIONS.flatMap((r, i) => [[me, o], [o, me]].map(([from, to]) => {
     const action = { type: 'trade', from: from.id, to: to.id, region: i };
-    if (o !== me && !whyNot(s, me.id, action)) list.push([JSON.stringify(action), from === me ? `Dar ${REGIONS[i].strain} a ${o.name}` : `Recibir ${REGIONS[i].strain} de ${o.name}`]);
-  }
-  return list;
+    return whyNot(s, me.id, action) ? null : { action, region: i, gives: from === me, text: from === me ? `Dar ${r.strain} a ${o.name}` : `Recibir ${r.strain} de ${o.name}` };
+  })).filter(Boolean)]).filter(([, list]) => list.length);
 }
 
-function tool(s, me, id, n) {
-  const mine = s.phase === 'play' && me === current(s);
-  const field = id === 'express' ? `<select data-field="who" id="who${n}" aria-label="Jugador">${options(s.players.map(p => [p.id, p.name]))}</select>
-      <select data-field="town" id="town${n}" aria-label="Pueblo">${options(TOWNS.map((t, i) => [i, t.name]).sort((a, b) => a[1].localeCompare(b[1])))}</select>`
-    : id === 'relief' ? `<select data-field="region" id="region${n}" aria-label="Región">${options(REGIONS.map((r, i) => [i, r.name]))}</select>` : '';
-  const why = !mine ? 'No es tu turno.' : field ? '' : whyNot(s, me.id, { type: 'tool', tool: id });
-  return `<li class="row between" data-tool><span><b>${TOOLS[id].name}.</b> ${TOOLS[id].text}</span>${field}${act('Usar', { type: 'tool', tool: id }, why)}</li>`;
-}
+const people = s => s.players.map((p, i) => `<label class="player" ${own(s, p)} ${tip(p.name)}><input type="radio" name="who" data-field="who" value="${p.id}" ${i ? '' : 'checked'}><i class="dot"></i>${esc(p.name)}</label>`).join('');
+const DIALOGS = {
+  rules: () => `<h2>Reglas</h2><ul class="list">${RULES.map(([name, text]) => `<li class="rule">${icon(name)}${text}</li>`).join('')}</ul>`,
+  roles: s => `<h2>Roles</h2><ul class="list">${s.players.map(p => `<li class="rule" ${own(s, p)}>${icon(p.role)}<span><b>${ROLES[p.role].name}.</b> ${ROLES[p.role].text}</span></li>`).join('')}</ul>`,
+  log: s => `<h2>Qué pasó</h2><ul class="list">${s.log.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`,
+  links: s => `<h2>Enlaces</h2><ul class="list">${s.phase === 'lobby' ? `<li class="player">${icon('people')}<span class="grow">Invitación</span>${copy('Copiar la invitación')}</li>` : ''}
+    ${s.players.map(p => `<li class="player" ${own(s, p)}><i class="dot"></i><span>${esc(p.name)}</span><input readonly aria-label="Enlace de ${esc(p.name)}" value="${esc(linkOf(p))}">${copy(`Copiar el enlace de ${p.name}`, p)}</li>`).join('')}</ul>`,
+  trade: (s, me) => `<h2>Intercambiar</h2><ul class="list">${trades(s, me).map(([o, list]) => `<li class="player" ${own(s, o)}><i class="dot"></i><span class="grow">${esc(o.name)}</span>
+    ${list.map(t => act(`strain${t.region}`, t.text, t.action, { extra: t.gives ? '↑' : '↓', cls: `r${t.region}` })).join('')}</li>`).join('')}</ul>`,
+  express: s => `<h2>${TOOLS.express.name}</h2><div data-tool class="row">${people(s)}<select data-field="town" aria-label="Ciudad">${TOWNS.map((t, i) => [t.name, i]).sort((a, b) => a[0].localeCompare(b[0])).map(([n, i]) => `<option value="${i}">${n}</option>`).join('')}</select>
+    ${act('express', 'Viajar', { type: 'tool', tool: 'express' }, { cls: 'go' })}</div>`,
+  relief: () => `<h2>${TOOLS.relief.name}</h2><div class="row">${REGIONS.map((r, i) => act(`strain${i}`, r.name, { type: 'tool', tool: 'relief', region: i }, { cls: `r${i}`, extra: r.name })).join('')}</div>`,
+};
+export const dialog = (name, s, me) => `<button type="button" class="shut" data-close ${tip('Cerrar')}>${icon('close')}</button>${DIALOGS[name](s, me)}`;
 
-function turn(s, me) {
-  if (s.phase === 'over') {
-    return `<section class="card main"><h1>${s.won ? 'Ganaron' : 'Perdieron'}</h1><p>${esc(s.log[0])}</p>
-      ${me === s.players[0] ? act('Jugar otra vez', { type: 'again' }) : `<p>${esc(s.players[0].name)} puede empezar otra partida.</p>`}</section>`;
-  }
-  const now = current(s);
-  if (me !== now) return `<section class="card main"><h1>Turno de ${esc(now.name)}</h1><p>Acciones restantes: ${s.actions}. Está en ${TOWNS[now.town].name}.</p></section>`;
-  const can = (text, action) => act(text, action, whyNot(s, me.id, action));
-  const swaps = trades(s, me);
+// What the player can do where they stand: the same buttons sit in the panel and beside the piece.
+function actions(s, me, onlyReady) {
   const ready = REGIONS.map((_, i) => i).filter(i => !s.vaccines[i] && me.samples[i] >= samplesNeeded(me));
-  return `<section class="card main"><h1>Tu turno</h1>
-    <p>Acciones restantes: ${s.actions}. Estás en ${TOWNS[me.town].name}. Arrastrá tu ficha a un pueblo con aro amarillo, o tocala para ver qué podés hacer.</p>
-    ${s.actions ? `<form id="travel" class="row"><select id="stop" aria-label="Pueblo">${options(reachable(s, me).map(t => [t, TOWNS[t].name]))}</select><button>Viajar</button></form>` : ''}
-    <div class="actions">${can('Tratar fiebre', { type: 'treat' })}${can('Tomar muestra', { type: 'sample' })}${can('Construir clínica', { type: 'build' })}${act('Terminar turno', { type: 'endTurn' })}</div>
-    ${ready.map(i => can(`Hacer vacuna de ${REGIONS[i].strain}`, { type: 'vaccine', region: i })).join('')}
-    ${swaps.length ? `<form id="trade" class="row"><select id="swap" aria-label="Intercambio">${options(swaps)}</select><button>Intercambiar</button></form>` : ''}</section>`;
+  const can = (name, text, action, more) => ({ why: whyNot(s, me.id, action), draw: why => act(name, text, action, { why, ...more }) });
+  const swaps = s.phase === 'play' && me === current(s) && trades(s, me).length;
+  return [
+    can('treat', 'Tratar la fiebre', { type: 'treat' }),
+    can('sample', 'Tomar una muestra', { type: 'sample' }),
+    can('clinic', 'Construir una clínica', { type: 'build' }),
+    { why: swaps ? '' : 'Nadie cerca tiene con qué.', draw: why => open('trade', 'Intercambiar muestras', 'trade', { why }) },
+    ...(ready.length ? ready : [0]).map(i => can('vial', ready.length ? `Hacer la vacuna de ${REGIONS[i].strain}` : 'Hacer una vacuna', { type: 'vaccine', region: i }, ready.length ? { cls: `r${i}` } : {})),
+    can('end', 'Terminar el turno', { type: 'endTurn' }, { cls: 'go' }),
+  ].filter(a => !onlyReady || !a.why).map(a => a.draw(a.why)).join('');
+}
+export const menu = (s, me) => (s.phase === 'play' && me === current(s) ? actions(s, me, true) : '');
+
+const samples = p => `<div class="row">${p.samples.map((n, i) => strain(i, `Muestras de ${REGIONS[i].strain}`, n)).join('')}</div>`;
+const pips = (n, of, cls) => `<span class="pips ${cls}">${each(of, i => `<i class="${i < n ? 'on' : ''}"></i>`)}</span>`;
+const left = s => `<span class="stat" ${tip('Acciones restantes')}>${pips(s.actions, Math.max(s.actions, 4), 'act')}</span>`;
+
+function status(s) {
+  return `<section class="panel status"><div class="row between">
+      ${stat('day', 'Día', `<b>${s.day}</b>/${s.days}`)}${stat('night', 'Ciudades que suben cada noche', `<b>${s.lull ? 0 : RATES[s.flaresSeen]}</b>`)}
+      ${open('log', 'Qué pasó', 'log')}${open('link', 'Enlaces de los jugadores', 'links')}${open('help', 'Reglas', 'rules')}</div>
+    <div class="row between">${stat('panic', `Pánico: ${s.panic} de ${MAX_PANIC}`, pips(s.panic, MAX_PANIC, 'bad'), 'bad')}
+      <span class="row">${REGIONS.map((r, i) => `<span class="cure ${s.vaccines[i] ? 'made' : ''}" style="color:var(--r${i})" ${tip(`Vacuna de ${r.strain}: ${s.vaccines[i] ? 'hecha' : 'falta'}`)}>${icon(s.vaccines[i] ? 'check' : `strain${i}`)}</span>`).join('')}</span></div></section>`;
 }
 
-const samples = p => `<div class="samples">${p.samples.map((n, i) => `<span>${strain(i)} ${n}</span>`).join('')}</div>`;
-
-// What the player can do where they stand, shown beside their piece.
-export function menu(s, me) {
-  if (s.phase !== 'play' || me !== current(s)) return '';
-  const { region } = TOWNS[me.town];
-  const can = [['Tratar fiebre', { type: 'treat' }], ['Tomar muestra', { type: 'sample' }], ['Construir clínica', { type: 'build' }],
-    ...REGIONS.map((r, i) => [`Hacer vacuna de ${r.strain}`, { type: 'vaccine', region: i }]),
-    ...trades(s, me).map(([action, text]) => [esc(text), JSON.parse(action)])].filter(([, action]) => !whyNot(s, me.id, action));
-  return `<b>${TOWNS[me.town].name}, ${REGIONS[region].name}</b><span>Acciones restantes: ${s.actions}</span>
-    ${can.map(([text, action]) => act(text, action)).join('')}${act('Terminar turno', { type: 'endTurn' })}`;
+function player(s, p) {
+  const now = s.phase === 'play' && p === current(s);
+  return `<li class="mate ${now ? 'now' : ''}" ${own(s, p)}><span class="hex" ${tip(`${ROLES[p.role].name}. ${ROLES[p.role].text}`)}>${icon(p.role)}</span>
+    <div><div class="row between"><b>${esc(p.name)}</b>${now ? left(s) : `<span class="soft">${TOWNS[p.town].name}</span>`}</div>${samples(p)}</div></li>`;
 }
-
-export const meters = s => `<span>Día <b>${s.day}</b> de ${s.days}</span><span>Pánico <b class="${s.panic > 4 ? 'bad' : ''}">${s.panic}</b> de ${MAX_PANIC}</span>
-  <span>Suben por noche: <b>${s.lull ? 0 : RATES[s.flaresSeen]}</b></span><span>Vacunas:</span>
-  ${REGIONS.map((_, i) => `<span>${strain(i)} <b>${s.vaccines[i] ? 'hecha' : 'falta'}</b></span>`).join('')}`;
-
-const pawn = (s, p) => `<span class="strain" style="background:${PAWN_COLORS[s.players.indexOf(p)]}"></span>`;
 
 export function game(s, me) {
-  const others = s.players.filter(p => p !== me);
+  const mine = s.phase === 'play' && me === current(s);
+  const tools = me.tools.map(id => {
+    const text = `${TOOLS[id].name}. ${TOOLS[id].text}`, pick = DIALOGS[id];
+    const why = !mine ? 'No es tu turno.' : pick ? '' : whyNot(s, me.id, { type: 'tool', tool: id });
+    return pick ? open(id, text, id, { why }) : act(id, text, { type: 'tool', tool: id }, { why });
+  }).join('');
+  const over = s.phase === 'over' && `<section class="panel over ${s.won ? 'won' : 'lost'}">${icon(s.won ? 'won' : 'lost')}<h1>${s.won ? 'Ganaron' : 'Perdieron'}</h1><p>${esc(s.log[0])}</p>
+    ${me === s.players[0] ? act('again', 'Jugar otra vez', { type: 'again' }, { cls: 'go' }) : ''}</section>`;
   return `<div class="game"><div id="board"></div>
-    <div class="column">${turn(s, me)}
-    <section class="card"><h2>${pawn(s, me)}${ROLES[me.role].name}</h2><p>${ROLES[me.role].text}</p>${samples(me)}
-      ${me.tools.length ? `<ul class="list">${me.tools.map((t, n) => tool(s, me, t, n)).join('')}</ul>` : ''}</section>
-    ${others.length ? `<section class="card"><h2>Equipo</h2><ul class="list">${others.map(p => `<li>${pawn(s, p)}<b>${esc(p.name)}</b>, ${ROLES[p.role].name}, en ${TOWNS[p.town].name}
-      <p class="soft">${ROLES[p.role].text}</p>${samples(p)}</li>`).join('')}</ul></section>` : ''}
-    <section class="card"><h2>Qué pasó</h2><ul>${s.log.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section></div></div>`;
+    <div class="side west"><section class="panel"><ul>${s.players.map(p => player(s, p)).join('')}</ul>${open('help', 'Roles', 'roles', { cls: 'corner' })}</section></div>
+    <div class="side east">${status(s)}<p class="news" ${tip('Lo último que pasó')}>${esc(s.log[0])}</p></div>
+    ${over || `<section class="panel dock ${mine ? 'now' : ''}" ${own(s, me)}><div class="row between"><span class="stat"><i class="dot"></i><b>${TOWNS[me.town].name}</b></span>${mine ? left(s) : ''}</div>
+      <div class="deck">${actions(s, me)}</div>${tools ? `<div class="deck tools">${tools}</div>` : ''}</section>`}</div>`;
 }

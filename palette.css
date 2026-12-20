@@ -1,0 +1,16 @@
+/* The project's palette, by role. Panels read it from here, and so does the board (board.js).
+   A night control room: cold and dark everywhere, so fever is the first thing seen. */
+:root {
+  --bg: #08151d;        /* behind everything */
+  --sea: #123443;       /* the oceans */
+  --land: #2b4650;      /* land under its region tint */
+  --panel: #0a1c27;     /* floating panels */
+  --line: #315363;      /* edges and dividers */
+  --ink: #e9f1f2;       /* text and icons */
+  --soft: #94adb8;      /* what is read second */
+  --accent: #f2b84b;    /* only what the player can do now */
+  --danger: #ff5336;    /* only fever and panic */
+  --good: #5fd0a5;      /* a vaccine, a win */
+  --r0: #c97a50; --r1: #3fa6bd; --r2: #a974c9; --r3: #a9b052;                                     /* regions and strains */
+  --p0: #4aa3ff; --p1: #3fbf83; --p2: #ff8fc0; --p3: #a58bff; --p4: #f4f5f5; --p5: #ff9b3d;       /* players */
+}

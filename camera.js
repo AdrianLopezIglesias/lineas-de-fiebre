@@ -2,7 +2,7 @@
 const LENS = Math.tan(14 * Math.PI / 180);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-export const VIEWS = { '2d': { yaw: 0, pitch: 1.553 }, '3d': { yaw: 0, pitch: 0.95 } };
+export const VIEWS = { '2d': { yaw: 0, pitch: 1.553 }, '3d': { yaw: 0, pitch: 1.02 } };
 
 export function createCamera(width, depth) {
   const cam = { ...VIEWS['3d'], zoom: 1, x: 0, z: 0, w: 1, h: 1 };
