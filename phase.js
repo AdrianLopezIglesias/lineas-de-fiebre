@@ -1,52 +1,66 @@
-// The infection phase: replays a night on the board, one city at a time. A click or Escape skips it.
-import { TOWNS } from './map.js';
+// The infection step, played as a short film: nobody has controls, the camera travels to each city and its cubes fall.
+import { REGIONS, TOWNS } from './map.js';
 import { icon } from './icons.js';
-import { cityCard, esc } from './views.js';
 
-const WAIT = { rise: 1100, flare: 1500, boil: 1300, spread: 450 };
-const SIGN = { rise: 'night', flare: 'flare', boil: 'panic', spread: 'night' };
+const SHOT = 3000, APPROACH = 800, ARRIVE = 1700;
 const el = document.createElement('div');
 el.className = 'phase';
 el.hidden = true;
 document.body.append(el);
-let timer = null, finish = null;
+let timers = [], finish = null;
+const later = (ms, what) => timers.push(setTimeout(what, ms));
 
 export function stopPhase() { finish?.(); }
-el.addEventListener('click', stopPhase);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') stopPhase(); });
 
-export function playPhase(s, board) {
-  stopPhase();
-  const { before, steps, card, by } = s.night, fever = [...before], start = s.night.key === 'start';
-  const who = s.players.find(p => p.id === by);
-  const show = [];
-  if (card !== undefined && who) show.push({ wait: 1200, draw: () => `<div class="drawn" style="--own:var(--p${s.players.indexOf(who)})"><i class="dot"></i><b>${esc(who.name)}</b>${cityCard(card)}</div>` });
-  const hit = [];
-  for (const step of steps) {
-    show.push({
-      wait: start ? 260 : WAIT[step.kind],
-      draw: () => {
-        fever[step.town] = step.level;
-        hit.unshift(step);
-        board.infect([...fever], step.town);
-        return `<div class="hits">${hit.slice(0, 4).map((h, i) => `<div class="hit ${h.kind} ${i ? '' : 'new'}" style="--own:var(--r${TOWNS[h.town].region})">${cityCard(h.town)}<span>${icon(SIGN[h.kind])}${'<i class="cube"></i>'.repeat(h.level)}</span></div>`).join('')}</div>`;
-      },
-    });
+// What each shot shows: a whole region when the match starts, one city on any other night.
+function shots({ before, steps }) {
+  const fever = [...before];
+  const fall = list => list.map(({ town, level }) => {
+    const drop = { town, from: fever[town], to: level };
+    fever[town] = level;
+    return drop;
+  });
+  if (steps.length && steps.every(s => s.kind === 'setup')) {
+    return REGIONS.map((r, region) => ({ region, name: r.name, falls: fall(steps.filter(s => TOWNS[s.town].region === region)) }));
   }
-  if (!steps.length) show.push({ wait: 1200, draw: () => `<div class="calm">${icon('lull')}</div>` });
+  return steps.map(step => ({ region: TOWNS[step.town].region, town: step.town, name: TOWNS[step.town].name, epidemic: step.kind === 'boil', falls: fall([step]) }));
+}
 
-  board.infect([...fever]);
+const title = shot => `<div class="title ${shot.epidemic ? 'epidemic' : ''}" style="--own:var(--r${shot.region})">
+  ${shot.epidemic ? '<strong>¡EPIDEMIA!</strong>' : ''}<b>${icon(`strain${shot.region}`)}${shot.name}</b></div>`;
+
+export function playPhase(s, board, done) {
+  stopPhase();
+  const list = shots(s.night);
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  document.body.classList.add('cinema');
   el.hidden = false;
+  board.beginFilm(s.night.before);
   finish = () => {
-    clearTimeout(timer);
+    timers.forEach(clearTimeout);
+    timers = [];
     finish = null;
     el.hidden = true;
-    board.infect(null);
+    document.body.classList.remove('cinema');
+    board.endFilm();
+    done();
   };
-  const next = i => {
-    if (i === show.length) return finish();
-    el.innerHTML = `<div class="sign">${icon('night')}<b>${start ? '' : s.night.key.slice(3)}</b></div>${show[i].draw()}`;
-    timer = setTimeout(next, show[i].wait, i + 1);
+
+  let region = -1;
+  const play = i => {
+    const shot = list[i];
+    if (!shot) return finish();
+    el.innerHTML = title(shot);
+    if (shot.town === undefined) board.frameRegion(shot.region, 1100);
+    else if (shot.region !== region) {
+      board.frameRegion(shot.region, APPROACH);
+      later(APPROACH, () => board.frameTown(shot.town, ARRIVE - APPROACH));
+    } else board.frameTown(shot.town, 1200);
+    region = shot.region;
+    later(shot.town === undefined ? 1100 : ARRIVE, () => (shot.epidemic ? board.burst(shot.town) : board.drop(shot.falls)));
+    later(SHOT, () => play(i + 1));
   };
-  next(0);
+  if (list.length) return play(0);
+  el.innerHTML = `<div class="title calm">${icon('lull')}</div>`;
+  later(1500, () => finish());
 }

@@ -7,12 +7,9 @@ import { icon } from './icons.js';
 
 const token = name => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 const tint = name => rgb(token(name));
-const LAND = 8, DISC = 13;
+const LAND = 8, NODE = 14;
 
 const SHAPES = {
-  stop: lathe([[13, 0], [13, 3], [12, 5], [0, 5]]),
-  rim: lathe([[16, 0], [16, 2], [15, 3], [0, 3]]),
-  ring: lathe([[31, 0], [31, 3], [29, 5], [28, 5], [27, 3], [27, 0]], 36),
   roof: lathe([[12, 0], [0, 9]], 4),
   pawn: lathe([[10, 0], [10, 4], [7.5, 6], [4.6, 10], [3.8, 21], [7, 24], [3.4, 26], [6, 28], [7.2, 32], [6, 37], [3.4, 39], [0, 40]]),
 };
@@ -25,10 +22,6 @@ function fixedPieces() {
     { shape: BOX, y: -26, size: [BOARD.width + 24, 22, BOARD.height + 24], color: tint('line') },
     { shape: BOX, y: -8, size: [BOARD.width, 8, BOARD.height], color: tint('sea') },
     ...LANDS.map(land => ({ shape: plate(land.map(centered), LAND), color: tint('land') })),
-    ...TOWNS.flatMap((t, i) => {
-      const [x, z] = spot(i);
-      return [{ shape: SHAPES.rim, x, y: LAND, z, color: tint('ink') }, { shape: SHAPES.stop, x, y: LAND, z, color: tint(`r${t.region}`) }];
-    }),
   ];
 }
 
@@ -109,6 +102,22 @@ function printLand() {
     list.forEach(l => { g.beginPath(); trace(g, l); g.stroke(); });
   };
   lines(LINKS.map(l => l.map(i => [TOWNS[i].x, TOWNS[i].y])), ink, 2);
+  // Each city is a pane of its region's color: the lines stop at its edge.
+  for (const t of TOWNS) {
+    const circle = new Path2D();
+    circle.arc(t.x, t.y, NODE, 0, 2 * Math.PI);
+    g.globalCompositeOperation = 'destination-out';
+    g.globalAlpha = 1;
+    g.fill(circle);
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = token(`r${t.region}`);
+    g.globalAlpha = 0.32;
+    g.fill(circle);
+    g.strokeStyle = ink;
+    g.lineWidth = 1.2;
+    g.globalAlpha = 0.45;
+    g.stroke(circle);
+  }
   g.globalAlpha = 1;
   g.font = '600 15.5px system-ui, sans-serif';
   g.lineWidth = 4;
@@ -123,19 +132,38 @@ function printLand() {
   return c;
 }
 
-// One soft light per region, side by side.
+// Soft lights, side by side: one per region, one per player, and the one of an epidemic.
+const LIGHTS = ['r0', 'r1', 'r2', 'r3', 'p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'danger'];
 function lights() {
   const c = document.createElement('canvas'), g = c.getContext('2d');
-  c.width = 64 * REGIONS.length;
+  c.width = 64 * LIGHTS.length;
   c.height = 64;
-  REGIONS.forEach((_, i) => {
-    const [x, color] = [i * 64, token(`r${i}`)], fade = g.createRadialGradient(x + 32, 32, 3, x + 32, 32, 31);
+  LIGHTS.forEach((name, i) => {
+    const [x, color] = [i * 64, token(name)], fade = g.createRadialGradient(x + 32, 32, 3, x + 32, 32, 31);
     [[0, 85], [0.35, 45], [1, 0]].forEach(([at, much]) => fade.addColorStop(at, `color-mix(in srgb, ${color} ${much}%, transparent)`));
     g.fillStyle = fade;
     g.fillRect(x, 0, 64, 64);
   });
   return c;
 }
+const lit = (name, x, z, wide, y) => sheet(x, z, wide, wide, y, (LIGHTS.indexOf(name) + 0.02) / LIGHTS.length, (LIGHTS.indexOf(name) + 0.98) / LIGHTS.length);
+
+// The ring of a city within reach: thin while it waits, thick under the mouse.
+function rings() {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = 512;
+  c.height = 256;
+  g.strokeStyle = token('ink');
+  [[0.9, 13], [1, 28]].forEach(([alpha, width], i) => {
+    g.globalAlpha = alpha;
+    g.lineWidth = width;
+    g.beginPath();
+    g.arc(128 + i * 256, 128, 112, 0, 2 * Math.PI);
+    g.stroke();
+  });
+  return c;
+}
+const ring = (town, radius, thick) => { const [x, z] = spot(town), wide = radius * 256 / 112; return sheet(x, z, wide, wide, LAND + 0.6, thick ? 0.5 : 0, thick ? 1 : 0.5); };
 
 function smudge() {
   const c = document.createElement('canvas'), g = c.getContext('2d');
@@ -168,34 +196,38 @@ export function createBoard(onTravel) {
   const painter = createPainter(canvas);
   if (!painter) {
     el.innerHTML = '<p class="card">Este navegador no puede dibujar el tablero.</p>';
-    return { el, update() {}, infect() {}, point() {} };
+    const nothing = () => {};
+    return { el, update: nothing, point: nothing, beginFilm: nothing, endFilm: nothing, frameRegion: nothing, frameTown: nothing, drop: nothing, burst: nothing };
   }
   const cam = createCamera(BOARD.width * 0.9, BOARD.height + 24);
-  const fixed = painter.solids(), pieces = painter.solids(), people = painter.solids(), words = painter.flats(), waves = painter.flats(), glows = painter.flats(), shadows = painter.flats();
+  const fixed = painter.solids(), pieces = painter.solids(), people = painter.solids(), words = painter.flats(), waves = painter.flats(), glows = painter.flats(), reach = painter.flats(), shadows = painter.flats();
   fixed.fill(bake(fixedPieces()));
   words.fill(new Float32Array(sheet(0, 0, BOARD.width, BOARD.height, LAND + 0.4)));
   waves.fill(new Float32Array(sheet(0, 0, BOARD.width, BOARD.height, 0.4)));
-  const printed = painter.image(printLand()), sea = painter.image(printSea()), shade = painter.image(smudge()), light = painter.image(lights());
+  const printed = painter.image(printLand()), sea = painter.image(printSea()), shade = painter.image(smudge()), light = painter.image(lights()), circles = painter.image(rings());
 
   const cubes = REGIONS.map((_, i) => tint(`r${i}`).map(c => (c * 0.72 + 0.28) * 1.3));
-  const color = { go: tint('accent'), aim: tint('ink'), clinic: tint('ink'), roof: tint('good') };
+  const color = { clinic: tint('ink'), roof: tint('good') };
   let state = null, mine = null, go = [], aimed = -1, open = false, hand = null, turning = null, asked = false, view = '3d';
-  let shown = null, hit = null, pointed = -1;
+  let shown = null, pointed = -1, before = null, last = 0;
+  let falling = [], flashes = [];
+  const keys = new Set();
   const pawns = new Map();
 
   const wake = () => { if (!asked) { asked = true; requestAnimationFrame(frame); } };
+
+  // A cube has its own place on the city, so the ones already there never move.
+  function cube(town, n, y) {
+    const [x, z] = spot(town), a = (150 - n * 120) * Math.PI / 180;
+    return { shape: BOX, x: x + Math.cos(a) * 7.5, y, z: z + Math.sin(a) * 7.5, size: [9, 9, 9], turn: 0.4 + n, color: cubes[TOWNS[town].region] };
+  }
 
   function placePieces() {
     const list = [];
     TOWNS.forEach((_, i) => {
       const [x, z] = spot(i);
       const fever = (shown ?? state.fever)[i];
-      for (let n = 0; n < fever; n++) {
-        const a = (150 - n * 120) * Math.PI / 180, r = 19;
-        list.push({ shape: BOX, x: x + Math.cos(a) * r, y: LAND + 1, z: z + Math.sin(a) * r, size: [11, 11, 11], turn: 0.4 + n, color: cubes[TOWNS[i].region] });
-      }
-      if (i === pointed) list.push({ shape: SHAPES.ring, x, y: LAND, z, size: [1.2, 2, 1.2], color: color.aim });
-      if (go.includes(i)) list.push({ shape: SHAPES.ring, x, y: LAND, z, size: i === aimed ? [1.25, 2, 1.25] : [1, 1, 1], color: i === aimed ? color.aim : color.go });
+      for (let n = 0; n < fever; n++) list.push(cube(i, n, LAND));
       if (state.clinics.includes(i)) {
         list.push({ shape: BOX, x: x - 25, y: LAND, z: z - 9, size: [14, 11, 14], color: color.clinic });
         list.push({ shape: SHAPES.roof, x: x - 25, y: LAND + 11, z: z - 9, turn: Math.PI / 4, color: color.roof });
@@ -204,25 +236,58 @@ export function createBoard(onTravel) {
     pieces.fill(bake(list));
   }
 
-  // The light under the cubes. The city just hit flashes wide and fades.
-  function placeGlows(now) {
+  // Cubes on their way down. Each lands with a short flash and then belongs to its city.
+  function fallingCubes(now) {
     const list = [];
-    (shown ?? state.fever).forEach((fever, i) => {
-      const flash = i === hit?.town ? Math.max(0, 1 - (now - hit.start) / 700) : 0;
-      if (!fever && !flash) return;
-      const [x, z] = spot(i), { region } = TOWNS[i], wide = 62 + fever * 16 + flash * 130;
-      for (const y of flash ? [LAND + 0.7, DISC + 9.5] : [LAND + 0.7]) list.push(sheet(x, z, wide, wide, y, (region + 0.02) / REGIONS.length, (region + 0.98) / REGIONS.length));
+    falling = falling.filter(f => {
+      const t = (now - f.start) / 650;
+      if (t < 0) return true;
+      if (t < 1) { list.push(cube(f.town, f.n, LAND + 230 * (1 - t * t))); return true; }
+      shown[f.town] = Math.max(shown[f.town], f.n + 1);
+      flashes.push({ town: f.town, light: `r${TOWNS[f.town].region}`, wide: 130, start: now, time: 600 });
+      placePieces();
+      return false;
     });
+    return list;
+  }
+
+  function placeLights(now) {
+    const list = [], turnOf = state.phase === 'play' && !shown ? current(state) : null;
+    flashes = flashes.filter(f => now - f.start < f.time);
+    for (const f of flashes) {
+      const t = Math.max(0, (now - f.start) / f.time), [x, z] = spot(f.town);
+      if (now >= f.start) list.push(lit(f.light, x, z, f.wide * Math.sin(Math.PI * Math.sqrt(t)), LAND + 10));
+    }
+    if (turnOf) {
+      const p = pawns.get(turnOf.id), i = state.players.indexOf(turnOf), breath = Math.sin(now / 500);
+      for (const y of [LAND + 0.7, p.y + 14]) list.push(lit(`p${i}`, p.x, p.z, 74 + breath * 8, y));
+    }
     glows.fill(new Float32Array(list.flat()));
-    return hit && now - hit.start < 700;
+    const waiting = shown ? [] : go.filter(i => i !== aimed && i !== pointed).map(i => ring(i, 21 + 3.5 * Math.sin(now / 650), false));
+    const locked = shown ? [] : [aimed, pointed].filter(i => i >= 0).map(i => ring(i, 24, true));
+    reach.fill(new Float32Array([...waiting, ...locked].flat()));
+    return turnOf || flashes.length || waiting.length;
+  }
+
+  // W, A, S and D slide the camera over the board.
+  function walk(now) {
+    const step = Math.min(50, now - last) * 0.75 / cam.zoom;
+    last = now;
+    if (!keys.size || shown) return false;
+    const right = keys.has('d') - keys.has('a'), down = keys.has('s') - keys.has('w');
+    turning = null;
+    cam.x += (right * Math.cos(cam.yaw) + down * Math.sin(cam.yaw)) * step;
+    cam.z += (down * Math.cos(cam.yaw) - right * Math.sin(cam.yaw)) * step;
+    keepNear();
+    return true;
   }
 
   function frame(now) {
     asked = false;
     if (!state || !cam.w) return;
-    let moving = false;
+    let moving = walk(now);
     if (turning) {
-      const t = Math.min(1, (now - turning.start) / 450), e = t * t * (3 - 2 * t);
+      const t = Math.min(1, (now - turning.start) / turning.time), e = t * t * (3 - 2 * t);
       for (const k of ['yaw', 'pitch', 'home', 'zoom', 'x', 'z']) cam[k] = turning.from[k] + (turning.to[k] - turning.from[k]) * e;
       if (t < 1) moving = true; else turning = null;
     }
@@ -236,9 +301,11 @@ export function createBoard(onTravel) {
       p.y = LAND + Math.sin(t * Math.PI) * 30;
       if (t < 1) moving = true; else p.from = null;
     }
-    if (placeGlows(now)) moving = true;
+    const air = fallingCubes(now);
+    if (placeLights(now) || falling.length) moving = true;
     cam.aim();
-    people.fill(bake([...pawns.values()].map(p => ({ shape: SHAPES.pawn, x: p.x, y: p.y, z: p.z, color: p.color }))));
+    const bright = p => (state.phase !== 'play' || shown ? 1 : p.now ? 1.35 : 0.4);
+    people.fill(bake([...air, ...[...pawns.values()].map(p => ({ shape: SHAPES.pawn, x: p.x, y: p.y, z: p.z, color: p.color.map(c => c * bright(p)) }))]));
     const dark = [...pawns.values()].map(p => sheet(p.x + 4, p.z - 2, 38, 32, LAND + 0.8));
     state.clinics.forEach(i => { const [x, z] = spot(i); dark.push(sheet(x - 22, z - 11, 38, 34, LAND + 0.8)); });
     shadows.fill(new Float32Array(dark.flat()));
@@ -247,6 +314,7 @@ export function createBoard(onTravel) {
     painter.solid(m, fixed);
     painter.flat(m, sea, waves);
     painter.flat(m, printed, words);
+    painter.flat(m, circles, reach);
     painter.flat(m, shade, shadows);
     painter.solid(m, pieces);
     painter.flat(m, light, glows);
@@ -261,15 +329,15 @@ export function createBoard(onTravel) {
       p.chip.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     }
     const me = mine && pawns.get(mine.id);
-    menu.hidden = !open || !me || me.held;
+    menu.hidden = !open || !me || me.held || !!shown;
     if (menu.hidden) return;
     const [x, y] = cam.toScreen([me.x, 20, me.z]), w = menu.offsetWidth, h = menu.offsetHeight;
     const left = x + 34 + w > cam.w - 8 ? x - 34 - w : x + 34;
     menu.style.transform = `translate(${Math.max(8, left)}px, ${Math.max(8, Math.min(cam.h - h - 8, y - h / 2))}px)`;
   }
 
-  function turnTo(to) {
-    turning = { start: performance.now(), from: { ...cam }, to: { ...cam, ...to } };
+  function turnTo(to, time = 450) {
+    turning = { time, start: performance.now(), from: { ...cam }, to: { ...cam, ...to } };
     wake();
   }
   function look(next) {
@@ -285,7 +353,7 @@ export function createBoard(onTravel) {
   const size = () => { const [a] = cam.toScreen([0, 0, 0]), [b] = cam.toScreen([Math.cos(cam.yaw) * 100, 0, -Math.sin(cam.yaw) * 100]); return Math.abs(b - a) / 100; };
   const overPawn = (x, y) => { const p = mine && pawns.get(mine.id); return p && go.canAct && gap([p.x, p.y + 20, p.z], x, y) < Math.max(20, 26 * size()); };
   const overTown = (x, y) => go.find(i => { const [u, v] = spot(i); return gap([u, LAND, v], x, y) < Math.max(16, 24 * size()); }) ?? -1;
-  const aim = i => { if (i !== aimed) { aimed = i; placePieces(); wake(); } };
+  const aim = i => { if (i !== aimed) { aimed = i; wake(); } };
   const keepNear = () => {
     const free = 1 - 0.75 / cam.zoom;
     cam.x = Math.max(-BOARD.width / 2 * free, Math.min(BOARD.width / 2 * free, cam.x));
@@ -293,6 +361,7 @@ export function createBoard(onTravel) {
   };
 
   canvas.onpointerdown = e => {
+    if (shown) return;
     const [x, y] = at(e);
     turning = null;
     canvas.setPointerCapture(e.pointerId);
@@ -300,6 +369,7 @@ export function createBoard(onTravel) {
   };
   canvas.oncontextmenu = e => e.preventDefault();
   canvas.onpointermove = e => {
+    if (shown) return;
     const [x, y] = at(e);
     if (!hand) {
       aim(overTown(x, y));
@@ -348,6 +418,7 @@ export function createBoard(onTravel) {
   canvas.onpointercancel = () => { hand = null; aim(-1); settle(); };
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
+    if (shown) return;
     turning = null;
     const [x, y] = at(e), [a, b] = cam.toBoard(x, y);
     cam.zoom = Math.max(1, Math.min(3.5, cam.zoom * Math.exp(-e.deltaY * 0.0015)));
@@ -389,22 +460,65 @@ export function createBoard(onTravel) {
         chips.append(chip);
         pawns.set(p.id, { ...to, y: LAND, color: tint(`p${i}`), chip });
       }
+      pawns.get(p.id).now = p === current(s);
       pawns.get(p.id).chip.className = s.phase === 'play' && p === current(s) ? 'now' : '';
     });
     placePieces();
     settle();
   }
 
-  // Shows the board as it was at one moment of the night, with a flash on the city just hit. Null goes back to now.
-  function infect(fever, town) {
-    shown = fever;
-    hit = town === undefined ? null : { town, start: performance.now() };
-    if (state) { placePieces(); wake(); }
+  // The film of a night. Until it ends the board shows its own copy of the fever, and takes no orders.
+  function beginFilm(fever) {
+    before ??= { yaw: cam.yaw, pitch: cam.pitch, home: cam.home, zoom: cam.zoom, x: cam.x, z: cam.z };
+    if (hand) { hand = null; settle(); }
+    keys.clear();
+    shown = [...fever];
+    falling = [];
+    flashes = [];
+    aimed = -1;
+    canvas.style.cursor = 'default';
+    placePieces();
+    wake();
   }
+  function endFilm() {
+    shown = null;
+    falling = [];
+    flashes = [];
+    if (before) turnTo(before, 900);
+    before = null;
+    if (state) placePieces();
+  }
+  function frameRegion(region, time) {
+    const spots = TOWNS.flatMap((t, i) => (t.region === region ? [spot(i)] : []));
+    const [x, z] = [0, 1].map(k => (Math.min(...spots.map(p => p[k])) + Math.max(...spots.map(p => p[k]))) / 2);
+    turnTo({ x, z, yaw: 0, zoom: 1.6 }, time);
+  }
+  function frameTown(town, time) {
+    const [x, z] = spot(town);
+    turnTo({ x, z, yaw: 0, zoom: 3.2 }, time);
+  }
+  function drop(falls) {
+    const start = performance.now();
+    falls.forEach(({ town, from, to }, i) => { for (let n = from; n < to; n++) falling.push({ town, n, start: start + i * 120 + (n - from) * 90 }); });
+    wake();
+  }
+  function burst(town) {
+    const start = performance.now();
+    for (let i = 0; i < 3; i++) flashes.push({ town, light: 'danger', wide: 260, start: start + i * 350, time: 600 });
+    wake();
+  }
+  const letter = e => ({ KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd' }[e.code]);
+  document.addEventListener('keydown', e => {
+    if (!letter(e) || e.ctrlKey || e.metaKey || e.altKey || shown || !el.isConnected || e.target.matches('input, select') || document.querySelector('dialog[open]')) return;
+    keys.add(letter(e));
+    wake();
+  });
+  document.addEventListener('keyup', e => keys.delete(letter(e)));
+  addEventListener('blur', () => keys.clear());
+
   function point(town) {
     if (town === pointed || !state) return;
     pointed = town;
-    placePieces();
     wake();
   }
 
@@ -417,5 +531,5 @@ export function createBoard(onTravel) {
     if (cam.w && state) { cam.aim(); frame(performance.now()); }
   }).observe(el);
   look(localStorage.getItem('feverlines-view') === '2d' ? '2d' : '3d');
-  return { el, update, infect, point };
+  return { el, update, point, beginFilm, endFilm, frameRegion, frameTown, drop, burst };
 }
