@@ -102,11 +102,11 @@ function begin(s, rng) {
     fever: TOWNS.map(() => 0), clinics: [0], vaccines: REGIONS.map(() => false),
     flareDays: Array.from({ length: flares }, (_, i) => span * i + 3 + Math.floor(rng() * span)),
     deck: shuffle(allTowns(), rng), discard: [], cards: shuffle(allTowns(), rng), usedCards: [],
-    night: { key: 'start', before: TOWNS.map(() => 0), steps: [] },
+    night: { key: `start${Math.floor(rng() * 1e9)}`, before: TOWNS.map(() => 0), steps: [] },
   });
   REGIONS.forEach((_, region) => {
     const towns = shuffle(TOWNS.map((_, i) => i).filter(i => i && TOWNS[i].region === region), rng);
-    [3, 2, 2, 1].forEach((level, i) => infect(s, towns[i], level));
+    [3, 2, 2, 1].forEach((level, i) => infect(s, towns[i], level, 'setup'));
   });
   for (const p of s.players) {
     p.role = (s.roleMode === 'pick' && p.wants) || free.pop();
@@ -286,8 +286,8 @@ const PLAY = {
   },
   endTurn(s, p, __, rng) {
     const card = drawCard(s, p, rng);
+    if (card !== undefined) say(s, `${p.name} sacó la carta de ${TOWNS[card].name}.`);
     night(s, rng);
-    Object.assign(s.night, { card, by: p.id });
     if (s.panic >= MAX_PANIC) return end(s, false, 'El pánico tomó las líneas de tren.');
     if (s.day >= s.days) return end(s, false, 'Se acabaron los días.');
     s.day++;

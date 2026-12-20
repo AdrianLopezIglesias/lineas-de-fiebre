@@ -20,8 +20,8 @@ const PLACES = [
   ['Vilhena -60.1 -12.7 r', 'Cuiabá -56.1 -15.6 t', 'Corumbá -57.7 -19 b', 'Campo Grande -54.6 -20.4 b', 'Brasilia -47.9 -15.8 l', 'Barreiras -45 -12.2 l',
     'Salvador -38.7 -12.9 r', 'Porto Seguro -39.3 -16.4 r', 'Belo Horizonte -43.9 -19.8 r', 'Río de Janeiro -43.2 -22.7 r', 'San Pablo -46.6 -23.5 b', 'Uberlândia -48.3 -18.9 l'],
   ['Asunción -57.5 -25.2 t', 'Iguazú -54.4 -25.6 b', 'Florianópolis -48.9 -27.6 r', 'Porto Alegre -51.1 -30 r', 'Resistencia -59.3 -27.5 l', 'Concordia -58.1 -31.2 t',
-    'Rosario -60.8 -32.8 l', 'Buenos Aires -58.9 -34.8 b', 'Montevideo -55.8 -34.5 r', 'Mar del Plata -57.9 -37.8 r', 'Londrina -51.2 -23.3 r', 'Santa María -54.2 -29.5 b'],
-  ['Copiapó -70.2 -27.4 l', 'La Rioja -66.9 -29.4 r', 'Córdoba -64.2 -31.4 r', 'Santiago -70.9 -33.5 l', 'Mendoza -68.2 -32.9 b', 'Santa Rosa -64.3 -36.6 b',
+    'Rosario -60.8 -32.8 r', 'Buenos Aires -58.9 -34.8 b', 'Montevideo -55.8 -34.5 r', 'Mar del Plata -57.9 -37.8 r', 'Londrina -51.2 -23.3 r', 'Santa María -54.2 -29.5 b'],
+  ['Copiapó -70.2 -27.4 l', 'La Rioja -66.9 -29.4 r', 'Córdoba -64.2 -31.4 b', 'Santiago -70.9 -33.5 l', 'Mendoza -68.2 -32.9 b', 'Santa Rosa -64.3 -36.6 b',
     'Concepción -72.8 -36.8 l', 'Neuquén -68.1 -38.9 b', 'Bahía Blanca -62.3 -38.6 b', 'Bariloche -71.3 -41.1 l', 'Trelew -65.6 -43.3 r', 'Comodoro -67.7 -45.8 r'],
 ];
 
