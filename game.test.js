@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TOWNS, NEAR, LINKS } from './map.js';
+import { newGame, apply, whyNot, current, reachable, ROLES } from './game.js';
+
+const seeded = seed => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
+
+function started(names, { seed = 1, ...setup } = {}) {
+  const rng = seeded(seed);
+  let s = names.reduce((g, name) => apply(g, '', { type: 'join', id: name, name }), newGame());
+  s = apply(s, names[0], { type: 'setup', ...setup });
+  return apply(s, names[0], { type: 'start' }, rng);
+}
+
+test('every line joins two towns and every town can be reached', () => {
+  assert.ok(LINKS.every(l => l.every(i => TOWNS[i])));
+  const seen = new Set([0]);
+  for (const t of seen) NEAR[t].forEach(n => seen.add(n));
+  assert.equal(seen.size, 36);
+});
+
+test('the lobby takes six players, only the host starts, and roles differ', () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const lobby = names.reduce((g, name) => apply(g, '', { type: 'join', id: name, name }), newGame());
+  assert.equal(whyNot(lobby, '', { type: 'join', id: 'g', name: 'g' }), 'This game is full.');
+  assert.ok(whyNot(lobby, 'b', { type: 'start' }));
+  assert.equal(new Set(apply(lobby, 'a', { type: 'start' }).players.map(p => p.role)).size, 6);
+});
+
+test('a picked role is kept and nobody else can have it', () => {
+  let s = ['a', 'b'].reduce((g, name) => apply(g, '', { type: 'join', id: name, name }), newGame());
+  s = apply(s, 'a', { type: 'setup', roleMode: 'pick' });
+  s = apply(s, 'b', { type: 'want', role: 'mason' });
+  assert.ok(whyNot(s, 'a', { type: 'want', role: 'mason' }));
+  s = apply(s, 'a', { type: 'start' });
+  assert.equal(s.players[1].role, 'mason');
+  assert.ok(ROLES[s.players[0].role] && s.players[0].role !== 'mason');
+});
+
+test('only the current player acts, and travel follows the lines', () => {
+  const s = started(['a', 'b']);
+  assert.equal(whyNot(s, 'b', { type: 'endTurn' }), 'It is not your turn.');
+  assert.ok(whyNot(s, 'a', { type: 'travel', town: TOWNS.findIndex(t => t.name === 'Pike') }));
+  const next = apply(s, 'a', { type: 'travel', town: reachable(s, s.players[0])[0] });
+  assert.equal(next.actions, s.actions - 1);
+  assert.equal(current(apply(next, 'a', { type: 'endTurn' })).id, 'b');
+});
+
+test('fever over 3 spreads to the neighbours and raises panic', () => {
+  const s = started(['a']);
+  Object.assign(s, { fever: s.fever.map(() => 0), flareDays: [], deck: [5, 14], flaresSeen: 0 });
+  s.players[0].role = 'mason';
+  s.fever[14] = 3;
+  const next = apply(s, 'a', { type: 'endTurn' });
+  assert.equal(next.panic, 1);
+  NEAR[14].forEach(t => assert.equal(next.fever[t], 1));
+});
+
+test('the fourth vaccine wins the game, and the host can play again', () => {
+  let s = started(['a', 'b']);
+  s.vaccines = [true, true, true, false];
+  s.players[0].samples = [0, 0, 0, 5];
+  s = apply(s, 'a', { type: 'vaccine', region: 3 });
+  assert.equal(s.phase, 'over');
+  assert.ok(s.won);
+  assert.equal(apply(s, 'a', { type: 'again' }).players.length, 2);
+});
+
+test('too much panic and too many days both lose', () => {
+  const s = started(['a']);
+  assert.equal(apply({ ...s, panic: 8 }, 'a', { type: 'endTurn' }).won, false);
+  assert.equal(apply({ ...s, day: s.days }, 'a', { type: 'endTurn' }).phase, 'over');
+});

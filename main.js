@@ -1,0 +1,130 @@
+// Reads the game the address points to, draws it, and sends what the player does.
+import { newGame, apply, RuleError } from './game.js';
+import { read, readRev, write, isLocal } from './store.js';
+import * as views from './views.js';
+
+const $ = id => document.getElementById(id);
+const code = () => crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+const address = () => { const q = new URLSearchParams(location.hash.slice(1)); return { game: q.get('g'), player: q.get('p') }; };
+const notice = text => { $('notice').textContent = text; };
+
+let saved = null;
+let busy = false;
+
+// Redraws while keeping what is typed or chosen, the focus, and where the map is scrolled.
+function paint(html) {
+  const fields = [...$('app').querySelectorAll('input[id], select[id]:not(#want)')].map(f => [f.id, f.value]);
+  const focus = document.activeElement?.id, scroll = document.querySelector('.map')?.scrollLeft;
+  $('app').innerHTML = html;
+  for (const [id, value] of fields) {
+    const f = $(id);
+    if (f && (f.tagName === 'INPUT' || [...f.options].some(o => o.value === value))) f.value = value;
+  }
+  if (focus) $(focus)?.focus();
+  if (scroll) document.querySelector('.map')?.scrollTo(scroll, 0);
+}
+
+function draw() {
+  const { game, player } = address();
+  if (!game) { $('top').innerHTML = ''; return paint(views.home()); }
+  if (!saved) { $('top').innerHTML = ''; return paint(views.missing()); }
+  const s = saved.state, me = s.players.find(p => p.id === player);
+  $('top').innerHTML = me ? '<button id="show-links">All links</button>' : '';
+  paint(!me ? views.join(s) : s.phase === 'lobby' ? views.lobby(s, me) : views.game(s, me));
+}
+
+async function load() {
+  const { game } = address();
+  const found = game ? await read(game) : null;
+  if (game !== address().game) return;
+  saved = found;
+  draw();
+}
+
+// Applies an action to the newest state. If someone wrote first, it reads again and retries.
+async function send(action, player = address().player) {
+  if (busy) return false;
+  busy = true;
+  const { game } = address();
+  try {
+    for (let tries = 0; tries < 4; tries++) {
+      if (tries) saved = await read(game);
+      const next = { rev: saved.rev + 1, state: apply(saved.state, player, action) };
+      if (await write(game, next.rev, next.state)) { saved = next; notice(''); return true; }
+    }
+    throw new Error('The database refused the change');
+  } catch (e) {
+    if (!(e instanceof RuleError)) console.error(e);
+    notice(e instanceof RuleError ? e.message : 'That was not saved. Check your connection and try again.');
+    return false;
+  } finally {
+    busy = false;
+    draw();
+  }
+}
+
+async function create(name) {
+  const game = code(), id = code();
+  try {
+    if (!await write(game, 1, apply(newGame(), '', { type: 'join', id, name }))) throw new Error('The database refused the new game');
+    location.hash = `g=${game}&p=${id}`;
+  } catch (e) {
+    if (!(e instanceof RuleError)) console.error(e);
+    notice(e instanceof RuleError ? e.message : 'The game could not be created. Try again.');
+  }
+}
+
+document.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (e.target.id === 'create') create($('name').value);
+  if (e.target.id === 'trade') send(JSON.parse($('swap').value));
+  if (e.target.id === 'join') {
+    const id = code();
+    if (await send({ type: 'join', id, name: $('name').value })) location.hash = `g=${address().game}&p=${id}`;
+  }
+});
+
+function press(el) {
+  const action = JSON.parse(el.dataset.do);
+  el.closest('[data-tool]')?.querySelectorAll('[data-field]').forEach(f => {
+    action[f.dataset.field] = f.dataset.field === 'who' ? f.value : Number(f.value);
+  });
+  send(action);
+}
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-do], [data-copy], [data-close], #show-links');
+  if (!el) return;
+  if (el.dataset.do) press(el);
+  else if (el.id === 'show-links') { $('links').innerHTML = views.links(saved.state); $('links').showModal(); }
+  else if ('close' in el.dataset) $('links').close();
+  else {
+    try { await navigator.clipboard.writeText(el.dataset.copy); el.textContent = 'Copied'; } catch { el.previousElementSibling.select(); }
+  }
+});
+document.addEventListener('keydown', e => {
+  const stop = e.target.closest?.('g[data-do]');
+  if (stop && ['Enter', ' '].includes(e.key)) { e.preventDefault(); press(stop); }
+});
+document.addEventListener('change', e => { if (e.target.id === 'want') send({ type: 'want', role: e.target.value }); });
+
+let offline = false;
+async function refresh(force) {
+  const { game } = address();
+  if (busy || document.hidden && !force) return;
+  try {
+    if (force || game && await readRev(game) !== (saved?.rev ?? null)) { if (!busy) await load(); }
+    if (offline) notice('');
+    offline = false;
+  } catch (e) {
+    console.error(e);
+    offline = true;
+    notice('The game cannot be read. Check your connection: it tries again by itself.');
+  }
+}
+
+addEventListener('hashchange', () => { $('links').close(); notice(''); refresh(true); });
+document.addEventListener('visibilitychange', () => refresh());
+setInterval(refresh, 2000);
+await refresh(true);
+if (isLocal && !address().game) notice('Test mode: games stay in this browser until the app is published.');
