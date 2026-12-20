@@ -48,18 +48,24 @@ test('only the current player acts, and travel follows the lines', () => {
 
 test('fever over 3 spreads to the neighbours and raises panic', () => {
   const s = started(['a']);
+  const cards = s.players[0].cards.length;
   Object.assign(s, { fever: s.fever.map(() => 0), flareDays: [], deck: [5, 14], flaresSeen: 0 });
   s.players[0].role = 'mason';
   s.fever[14] = 3;
   const next = apply(s, 'a', { type: 'endTurn' });
   assert.equal(next.panic, 1);
+  assert.equal(next.players[0].cards.length, cards + 1);
+  assert.deepEqual(next.night.steps.filter(x => x.kind === 'boil').map(x => x.town), [14]);
+  const shown = [...next.night.before];
+  next.night.steps.forEach(x => { shown[x.town] = x.level; });
+  assert.deepEqual(shown, next.fever);
   NEAR[14].forEach(t => assert.equal(next.fever[t], 1));
 });
 
 test('the fourth vaccine wins the game, and the host can play again', () => {
   let s = started(['a', 'b']);
   s.vaccines = [true, true, true, false];
-  s.players[0].samples = [0, 0, 0, 5];
+  s.players[0].cards = TOWNS.map((_, i) => i).filter(i => TOWNS[i].region === 3).slice(0, 5);
   s = apply(s, 'a', { type: 'vaccine', region: 3 });
   assert.equal(s.phase, 'over');
   assert.ok(s.won);
@@ -71,7 +77,23 @@ test('a game from the smaller map gets the new towns', () => {
   const old = { ...s, fever: s.fever.slice(0, 36), deck: [], discard: [] };
   assert.equal(grow(old).fever.length, 48);
   assert.equal(grow(old).discard.length, 12);
-  assert.equal(grow(s), s);
+  assert.deepEqual(grow(s), s);
+  const { cards, usedCards, ...counted } = s;
+  const late = grow({ ...counted, players: [{ ...s.players[0], cards: undefined, samples: [2, 0, 0, 1] }] });
+  assert.deepEqual(late.players[0].cards.map(i => TOWNS[i].region), [0, 0, 3]);
+  assert.equal(late.cards.length, 45);
+});
+
+test('a card flies its player and is spent, and every card is always in one place', () => {
+  const s = started(['a', 'b']);
+  s.players[0].cards = [14];
+  s.players[1].cards = [];
+  s.cards = s.cards.filter(t => t !== 14);
+  const next = apply(s, 'a', { type: 'fly', card: 14 });
+  assert.equal(next.players[0].town, 14);
+  assert.deepEqual([next.players[0].cards, next.usedCards], [[], [14]]);
+  next.fever[14] = 1;
+  assert.deepEqual(apply(next, 'a', { type: 'sample' }).players[0].cards, [14]);
 });
 
 test('too much panic and too many days both lose', () => {

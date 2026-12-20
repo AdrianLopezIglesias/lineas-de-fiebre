@@ -15,11 +15,11 @@ export const LEVELS = {
 export const ROLES = {
   conductor: { name: 'Maquinista', text: 'Viaja hasta dos paradas con una acción.' },
   nurse: { name: 'Sanitarista', text: 'Al tratar, baja la fiebre en dos.' },
-  distiller: { name: 'Alquimista', text: 'Hace una vacuna con 4 muestras.' },
-  postmaster: { name: 'Correo', text: 'Intercambia muestras con cualquiera, a cualquier distancia.' },
+  distiller: { name: 'Alquimista', text: 'Hace una vacuna con 4 cartas.' },
+  postmaster: { name: 'Correo', text: 'Intercambia cartas con cualquiera, a cualquier distancia.' },
   mason: { name: 'Albañil', text: 'Construye una clínica con una acción.' },
   warden: { name: 'Vigía', text: 'De noche la fiebre no sube en su ciudad ni en las vecinas.' },
-  botanist: { name: 'Naturalista', text: 'Toma hasta dos muestras por turno.' },
+  botanist: { name: 'Naturalista', text: 'Toma hasta dos cartas por turno.' },
   nightowl: { name: 'Insomne', text: 'Tiene cinco acciones por turno.' },
 };
 
@@ -41,7 +41,8 @@ const shuffle = (list, rng) => {
 };
 const say = (s, text) => { s.log = [text, ...s.log].slice(0, 12); };
 
-export const samplesNeeded = p => (p.role === 'distiller' ? 4 : 5);
+export const cardsNeeded = p => (p.role === 'distiller' ? 4 : 5);
+export const cardsOf = (p, region) => p.cards.filter(t => TOWNS[t].region === region);
 export const isSafe = (s, region) => s.vaccines[region] && TOWNS.every((t, i) => t.region !== region || !s.fever[i]);
 export const current = s => s.players[s.turn];
 const actionsFor = p => (p.role === 'nightowl' ? 5 : 4);
@@ -57,11 +58,38 @@ export function reachable(s, p) {
 
 export const newGame = () => ({ phase: 'lobby', level: 'calm', roleMode: 'random', players: [], log: [] });
 
-// A game started on a smaller map gets the towns added since, free of fever.
-export function grow(s) {
-  if (!s.fever || s.fever.length >= TOWNS.length) return s;
-  const added = TOWNS.map((_, i) => i).slice(s.fever.length);
-  return { ...s, fever: [...s.fever, ...added.map(() => 0)], discard: [...s.discard, ...added] };
+const allTowns = () => TOWNS.map((_, i) => i);
+
+// Brings a game saved by an older version up to date: towns added since, and cards instead of counted samples.
+export function grow(old) {
+  if (!old.fever) return old;
+  const s = { ...old };
+  if (s.fever.length < TOWNS.length) {
+    const added = allTowns().slice(s.fever.length);
+    s.fever = [...s.fever, ...added.map(() => 0)];
+    s.discard = [...s.discard, ...added];
+  }
+  if (!s.cards) {
+    s.cards = allTowns();
+    s.usedCards = [];
+    s.players = s.players.map(({ samples, ...p }) => {
+      const cards = samples.flatMap((n, region) => s.cards.filter(t => TOWNS[t].region === region).slice(0, n));
+      s.cards = s.cards.filter(t => !cards.includes(t));
+      return { ...p, cards };
+    });
+  }
+  return s;
+}
+
+function drawCard(s, p, rng) {
+  if (!s.cards.length) { s.cards = shuffle(s.usedCards, rng); s.usedCards = []; }
+  const card = s.cards.pop();
+  if (card !== undefined) p.cards.push(card);
+  return card;
+}
+function dropCards(s, p, cards) {
+  p.cards = p.cards.filter(t => !cards.includes(t));
+  s.usedCards.push(...cards);
 }
 
 function begin(s, rng) {
@@ -73,33 +101,43 @@ function begin(s, rng) {
     phase: 'play', turn: 0, day: 1, days, panic: 0, flaresSeen: 0, lull: false, samplesTaken: 0, log: [],
     fever: TOWNS.map(() => 0), clinics: [0], vaccines: REGIONS.map(() => false),
     flareDays: Array.from({ length: flares }, (_, i) => span * i + 3 + Math.floor(rng() * span)),
-    deck: shuffle(TOWNS.map((_, i) => i), rng), discard: [],
+    deck: shuffle(allTowns(), rng), discard: [], cards: shuffle(allTowns(), rng), usedCards: [],
+    night: { key: 'start', before: TOWNS.map(() => 0), steps: [] },
   });
   REGIONS.forEach((_, region) => {
     const towns = shuffle(TOWNS.map((_, i) => i).filter(i => i && TOWNS[i].region === region), rng);
-    [3, 2, 2, 1].forEach((level, i) => { s.fever[towns[i]] = level; });
+    [3, 2, 2, 1].forEach((level, i) => infect(s, towns[i], level));
   });
   for (const p of s.players) {
     p.role = (s.roleMode === 'pick' && p.wants) || free.pop();
     p.town = 0;
-    p.samples = REGIONS.map(() => 0);
+    p.cards = [];
+    for (let n = s.players.length > 3 ? 2 : 1; n > 0; n--) drawCard(s, p, rng);
     p.tools = [pick(Object.keys(TOOLS), rng)];
   }
   s.actions = actionsFor(s.players[0]);
   say(s, `Salen los primeros trenes de ${TOWNS[0].name}.`);
 }
 
+// Sets the fever of a town and writes it down, so every screen can show the night step by step.
+function infect(s, town, level, kind = 'rise') {
+  s.fever[town] = level;
+  s.night.steps.push({ town, level, kind });
+}
+
 // Raises fever in a town. Above 3 it boils over into its neighbours, each town once per chain.
 function rise(s, town, boiled = new Set()) {
   if (boiled.has(town) || isSafe(s, TOWNS[town].region)) return;
-  if (s.fever[town] < 3) { s.fever[town]++; return; }
+  if (s.fever[town] < 3) { infect(s, town, s.fever[town] + 1, boiled.size ? 'spread' : 'rise'); return; }
   boiled.add(town);
   s.panic++;
+  infect(s, town, 3, 'boil');
   say(s, `${TOWNS[town].name} se desbordó. El pánico llegó a ${s.panic}.`);
   NEAR[town].forEach(t => rise(s, t, boiled));
 }
 
 function night(s, rng) {
+  s.night = { key: `day${s.day}`, before: [...s.fever], steps: [] };
   const quiet = new Set();
   s.players.filter(p => p.role === 'warden').forEach(p => [p.town, ...NEAR[p.town]].forEach(t => quiet.add(t)));
   if (s.lull) { say(s, 'Noche en calma: la fiebre no subió.'); s.lull = false; return; }
@@ -109,7 +147,7 @@ function night(s, rng) {
     const town = pick(open, rng);
     if (town !== undefined) {
       say(s, `Brote en ${TOWNS[town].name}. Las noches empeoran.`);
-      if (s.fever[town] === 3) rise(s, town); else s.fever[town] = 3;
+      if (s.fever[town] === 3) rise(s, town); else infect(s, town, 3, 'flare');
     }
   }
   const risen = [];
@@ -172,14 +210,26 @@ const PLAY = {
     if (isSafe(s, region)) say(s, `${REGIONS[region].name}: a salvo para siempre.`);
   },
   sample(s, p) {
-    const { region } = TOWNS[p.town];
-    need(s.fever[p.town], 'Acá no hay fiebre para tomar muestras.');
+    const { region, name } = TOWNS[p.town];
+    need(s.fever[p.town], 'Acá no hay fiebre.');
     need(!s.vaccines[region], 'Esta cepa ya tiene vacuna.');
-    need(s.samplesTaken < (p.role === 'botanist' ? 2 : 1), 'No podés tomar más muestras en este turno.');
+    need(s.samplesTaken < (p.role === 'botanist' ? 2 : 1), 'No podés tomar más cartas en este turno.');
+    const holder = s.players.find(o => o.cards.includes(p.town));
+    need(!holder, holder === p ? 'Ya tenés esta carta.' : `La carta la tiene ${holder?.name}.`);
     spend(s, 1);
     s.samplesTaken++;
-    p.samples[region]++;
-    say(s, `${p.name} tomó una muestra de ${REGIONS[region].strain}.`);
+    s.cards = s.cards.filter(t => t !== p.town);
+    s.usedCards = s.usedCards.filter(t => t !== p.town);
+    p.cards.push(p.town);
+    say(s, `${p.name} tomó la carta de ${name}.`);
+  },
+  fly(s, p, a) {
+    need(p.cards.includes(a.card), 'No tenés esa carta.');
+    need(a.card !== p.town, 'Ya estás en esa ciudad.');
+    spend(s, 1);
+    dropCards(s, p, [a.card]);
+    p.town = a.card;
+    say(s, `${p.name} voló a ${TOWNS[a.card].name}.`);
   },
   build(s, p) {
     need(!s.clinics.includes(p.town), 'Acá ya hay una clínica.');
@@ -193,19 +243,19 @@ const PLAY = {
     need(from && to && from !== to && (from === p || to === p), 'Elegí un intercambio.');
     const other = from === p ? to : from;
     need(other.town === p.town || [p.role, other.role].includes('postmaster'), 'Tienen que estar en la misma ciudad.');
-    need(from.samples[a.region] > 0, 'Esa muestra ya no está.');
+    need(from.cards.includes(a.card), 'Esa carta ya no está.');
     spend(s, 1);
-    from.samples[a.region]--;
-    to.samples[a.region]++;
-    say(s, `${from.name} le dio a ${to.name} una muestra de ${REGIONS[a.region].strain}.`);
+    from.cards = from.cards.filter(t => t !== a.card);
+    to.cards.push(a.card);
+    say(s, `${from.name} le dio a ${to.name} la carta de ${TOWNS[a.card].name}.`);
   },
   vaccine(s, p, a, rng) {
-    const cost = samplesNeeded(p);
+    const cost = cardsNeeded(p), cards = cardsOf(p, a.region);
     need(REGIONS[a.region] && !s.vaccines[a.region], 'Esa vacuna ya está hecha.');
     need(s.clinics.includes(p.town), 'Tenés que estar en una clínica.');
-    need(p.samples[a.region] >= cost, `Necesitás ${cost} muestras de ${REGIONS[a.region].strain}.`);
+    need(cards.length >= cost, `Necesitás ${cost} cartas de ${REGIONS[a.region].strain}.`);
     spend(s, 1);
-    p.samples[a.region] -= cost;
+    dropCards(s, p, cards.slice(0, cost));
     s.vaccines[a.region] = true;
     s.players.forEach(o => o.tools.push(pick(Object.keys(TOOLS), rng)));
     say(s, `${p.name} hizo la vacuna de ${REGIONS[a.region].strain}. Cada jugador recibe una herramienta.`);
@@ -234,8 +284,10 @@ const PLAY = {
     p.tools.splice(i, 1);
     say(s, `${p.name} usó ${TOOLS[a.tool].name}.`);
   },
-  endTurn(s, _, __, rng) {
+  endTurn(s, p, __, rng) {
+    const card = drawCard(s, p, rng);
     night(s, rng);
+    Object.assign(s.night, { card, by: p.id });
     if (s.panic >= MAX_PANIC) return end(s, false, 'El pánico tomó las líneas de tren.');
     if (s.day >= s.days) return end(s, false, 'Se acabaron los días.');
     s.day++;

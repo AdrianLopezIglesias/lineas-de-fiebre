@@ -1,5 +1,5 @@
 // The board game on the table: one set of solid pieces, seen from above (2D) or from a chair (3D).
-import { REGIONS, TOWNS, LINKS, BOARD, LANDS, BORDERS, RIVERS, PEAKS } from './map.js';
+import { REGIONS, TOWNS, LINKS, BOARD, LANDS } from './map.js';
 import { reachable, current } from './game.js';
 import { createPainter, lathe, plate, BOX, bake, rgb, sheet } from './solid.js';
 import { createCamera, VIEWS } from './camera.js';
@@ -12,11 +12,8 @@ const LAND = 8, DISC = 13;
 const SHAPES = {
   stop: lathe([[13, 0], [13, 3], [12, 5], [0, 5]]),
   rim: lathe([[16, 0], [16, 2], [15, 3], [0, 3]]),
-  ring: lathe([[23, 0], [23, 4], [21, 6], [19, 6], [18, 4], [18, 0]], 36),
-  ember: lathe([[4.6, 0], [5, 3], [2.4, 11], [0, 17]], 6),
+  ring: lathe([[31, 0], [31, 3], [29, 5], [28, 5], [27, 3], [27, 0]], 36),
   roof: lathe([[12, 0], [0, 9]], 4),
-  peak: lathe([[15, 0], [7, 11], [0, 22]], 5),
-  snow: lathe([[6, 12.8], [0, 22.6]], 5),
   pawn: lathe([[10, 0], [10, 4], [7.5, 6], [4.6, 10], [3.8, 21], [7, 24], [3.4, 26], [6, 28], [7.2, 32], [6, 37], [3.4, 39], [0, 40]]),
 };
 
@@ -24,18 +21,13 @@ const spot = i => [TOWNS[i].x - BOARD.width / 2, TOWNS[i].y - BOARD.height / 2];
 const centered = ([x, y]) => [x - BOARD.width / 2, y - BOARD.height / 2];
 
 function fixedPieces() {
-  const rock = tint('land').map(c => c * 1.35);
   return [
     { shape: BOX, y: -26, size: [BOARD.width + 24, 22, BOARD.height + 24], color: tint('line') },
     { shape: BOX, y: -8, size: [BOARD.width, 8, BOARD.height], color: tint('sea') },
     ...LANDS.map(land => ({ shape: plate(land.map(centered), LAND), color: tint('land') })),
-    ...PEAKS.map(centered).flatMap(([x, z], i) => {
-      const at = { x, z, y: LAND, turn: i, size: [1, 0.8 + i % 3 * 0.2, 1] };
-      return [{ ...at, shape: SHAPES.peak, color: rock }, { ...at, shape: SHAPES.snow, color: tint('ink') }];
-    }),
     ...TOWNS.flatMap((t, i) => {
       const [x, z] = spot(i);
-      return [{ shape: SHAPES.rim, x, y: LAND, z, color: tint(`r${t.region}`) }, { shape: SHAPES.stop, x, y: LAND, z, color: tint('ink') }];
+      return [{ shape: SHAPES.rim, x, y: LAND, z, color: tint('ink') }, { shape: SHAPES.stop, x, y: LAND, z, color: tint(`r${t.region}`) }];
     }),
   ];
 }
@@ -71,59 +63,77 @@ function printSea() {
   return c;
 }
 
-// Each spot of land takes the tint of its nearest town's region.
-function regionTint() {
-  const c = document.createElement('canvas'), step = 4, g = c.getContext('2d');
-  c.width = BOARD.width / step;
-  c.height = BOARD.height / step;
-  const image = g.createImageData(c.width, c.height), tints = REGIONS.map((_, i) => tint(`r${i}`).map(v => v * 255));
-  for (let i = 0; i < c.width * c.height; i++) {
-    const x = i % c.width * step, y = Math.floor(i / c.width) * step;
-    let best = Infinity, region = 0;
-    for (const t of TOWNS) { const d = (t.x - x) ** 2 + (t.y - y) ** 2; if (d < best) { best = d; region = t.region; } }
-    image.data.set([...tints[region], 120], i * 4);
+// The part of the board closer to each town than to any other, as an outline.
+function cell(t) {
+  let area = [[-9, -9], [BOARD.width + 9, -9], [BOARD.width + 9, BOARD.height + 9], [-9, BOARD.height + 9]];
+  for (const o of TOWNS) {
+    if (o === t) continue;
+    const far = ([x, y]) => (x - (t.x + o.x) / 2) * (o.x - t.x) + (y - (t.y + o.y) / 2) * (o.y - t.y);
+    area = area.flatMap((p, i) => {
+      const q = area[(i + 1) % area.length], a = far(p), b = far(q), k = a / (a - b);
+      return [...(a <= 0 ? [p] : []), ...(a <= 0 !== b <= 0 ? [[p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]] : [])];
+    });
   }
-  g.putImageData(image, 0, 0);
-  return c;
+  return area;
+}
+
+// A region's outline: its whole shape in its color, minus the same shape made thinner.
+function outline(region) {
+  const [c, g] = paper(), [inner, h] = paper(), width = 2.2;
+  g.beginPath();
+  LANDS.forEach(land => { trace(g, land); g.closePath(); });
+  g.clip();
+  g.fillStyle = g.strokeStyle = token(`r${region}`);
+  TOWNS.filter(t => t.region === region).forEach(t => { g.beginPath(); trace(g, cell(t)); g.closePath(); g.fill(); g.stroke(); });
+  h.drawImage(c, 0, 0, BOARD.width, BOARD.height);
+  h.globalCompositeOperation = 'destination-in';
+  for (let a = 0; a < 12; a++) h.drawImage(c, Math.cos(a * Math.PI / 6) * width, Math.sin(a * Math.PI / 6) * width, BOARD.width, BOARD.height);
+  const [out, o] = paper();
+  o.drawImage(c, 0, 0, BOARD.width, BOARD.height);
+  o.globalCompositeOperation = 'destination-out';
+  o.drawImage(inner, 0, 0, BOARD.width, BOARD.height);
+  return out;
 }
 
 function printLand() {
   const [c, g] = paper(), ink = token('ink');
-  g.save();
-  g.beginPath();
-  LANDS.forEach(land => { trace(g, land); g.closePath(); });
-  g.clip();
-  g.drawImage(regionTint(), 0, 0, BOARD.width, BOARD.height);
-  const lines = (list, color, width, dash = []) => {
+  REGIONS.forEach((_, i) => {
+    g.shadowColor = token(`r${i}`);
+    g.shadowBlur = 22;
+    g.drawImage(outline(i), 0, 0, BOARD.width, BOARD.height);
+  });
+  g.shadowBlur = 0;
+  const lines = (list, color, width) => {
     g.strokeStyle = color;
     g.lineWidth = width;
-    g.setLineDash(dash);
     list.forEach(l => { g.beginPath(); trace(g, l); g.stroke(); });
-    g.setLineDash([]);
   };
-  g.globalAlpha = 0.8;
-  lines(RIVERS, token('sea'), 3);
-  g.globalAlpha = 0.35;
-  lines(BORDERS, ink, 1.5, [2, 5]);
-  g.restore();
-  g.globalAlpha = 0.75;
-  lines(LANDS.map(l => [...l, l[0]]), token('soft'), 1.5);
-  const rails = LINKS.map(l => l.map(i => [TOWNS[i].x, TOWNS[i].y]));
-  g.globalAlpha = 0.9;
-  lines(rails, token('bg'), 6);
-  g.globalAlpha = 0.85;
-  lines(rails, ink, 2);
+  lines(LINKS.map(l => l.map(i => [TOWNS[i].x, TOWNS[i].y])), ink, 2);
   g.globalAlpha = 1;
   g.font = '600 15.5px system-ui, sans-serif';
   g.lineWidth = 4;
   g.strokeStyle = token('bg');
   g.fillStyle = ink;
   for (const t of TOWNS) {
-    const [dx, dy, align] = { r: [21, 5, 'left'], l: [-21, 5, 'right'], t: [0, -21, 'center'], b: [0, 31, 'center'] }[t.side];
+    const [dx, dy, align] = { r: [29, 5, 'left'], l: [-29, 5, 'right'], t: [0, -26, 'center'], b: [0, 36, 'center'] }[t.side];
     g.textAlign = align;
     g.strokeText(t.name, t.x + dx, t.y + dy);
     g.fillText(t.name, t.x + dx, t.y + dy);
   }
+  return c;
+}
+
+// One soft light per region, side by side.
+function lights() {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = 64 * REGIONS.length;
+  c.height = 64;
+  REGIONS.forEach((_, i) => {
+    const [x, color] = [i * 64, token(`r${i}`)], fade = g.createRadialGradient(x + 32, 32, 3, x + 32, 32, 31);
+    [[0, 85], [0.35, 45], [1, 0]].forEach(([at, much]) => fade.addColorStop(at, `color-mix(in srgb, ${color} ${much}%, transparent)`));
+    g.fillStyle = fade;
+    g.fillRect(x, 0, 64, 64);
+  });
   return c;
 }
 
@@ -152,23 +162,25 @@ export function createBoard(onTravel) {
   const el = document.createElement('div');
   el.className = 'board';
   el.innerHTML = `<canvas aria-label="Tablero"></canvas><div class="chips"></div><div class="menu" hidden></div>
-    <div class="views panel">${[['2d', 'flat', 'Vista 2D'], ['3d', 'cube', 'Vista 3D'], ['center', 'target', 'Centrar el tablero']]
+    <div class="views panel">${[['2d', 'flat', 'Vista 2D'], ['3d', 'cube', 'Vista 3D. Con el botón derecho se gira.'], ['center', 'target', 'Centrar el tablero']]
     .map(([v, i, tip]) => `<button data-view="${v}" data-tip="${tip}" aria-label="${tip}">${icon(i)}</button>`).join('')}</div>`;
   const [canvas, chips, menu, views] = el.children;
   const painter = createPainter(canvas);
   if (!painter) {
     el.innerHTML = '<p class="card">Este navegador no puede dibujar el tablero.</p>';
-    return { el, update() {} };
+    return { el, update() {}, infect() {}, point() {} };
   }
   const cam = createCamera(BOARD.width * 0.9, BOARD.height + 24);
-  const fixed = painter.solids(), pieces = painter.solids(), people = painter.solids(), words = painter.flats(), waves = painter.flats(), shadows = painter.flats();
+  const fixed = painter.solids(), pieces = painter.solids(), people = painter.solids(), words = painter.flats(), waves = painter.flats(), glows = painter.flats(), shadows = painter.flats();
   fixed.fill(bake(fixedPieces()));
   words.fill(new Float32Array(sheet(0, 0, BOARD.width, BOARD.height, LAND + 0.4)));
   waves.fill(new Float32Array(sheet(0, 0, BOARD.width, BOARD.height, 0.4)));
-  const printed = painter.image(printLand()), sea = painter.image(printSea()), shade = painter.image(smudge());
+  const printed = painter.image(printLand()), sea = painter.image(printSea()), shade = painter.image(smudge()), light = painter.image(lights());
 
-  const color = { fever: tint('danger'), go: tint('accent'), aim: tint('ink'), clinic: tint('ink'), roof: tint('good') };
+  const cubes = REGIONS.map((_, i) => tint(`r${i}`).map(c => (c * 0.72 + 0.28) * 1.3));
+  const color = { go: tint('accent'), aim: tint('ink'), clinic: tint('ink'), roof: tint('good') };
   let state = null, mine = null, go = [], aimed = -1, open = false, hand = null, turning = null, asked = false, view = '3d';
+  let shown = null, hit = null, pointed = -1;
   const pawns = new Map();
 
   const wake = () => { if (!asked) { asked = true; requestAnimationFrame(frame); } };
@@ -177,10 +189,12 @@ export function createBoard(onTravel) {
     const list = [];
     TOWNS.forEach((_, i) => {
       const [x, z] = spot(i);
-      for (let n = 0; n < state.fever[i]; n++) {
-        const a = n * 2 * Math.PI / 3 + Math.PI / 2, r = state.fever[i] > 1 ? 6.5 : 0;
-        list.push({ shape: SHAPES.ember, x: x + Math.cos(a) * r, y: DISC, z: z + Math.sin(a) * r, turn: i + n, color: color.fever });
+      const fever = (shown ?? state.fever)[i];
+      for (let n = 0; n < fever; n++) {
+        const a = (150 - n * 120) * Math.PI / 180, r = 19;
+        list.push({ shape: BOX, x: x + Math.cos(a) * r, y: LAND + 1, z: z + Math.sin(a) * r, size: [11, 11, 11], turn: 0.4 + n, color: cubes[TOWNS[i].region] });
       }
+      if (i === pointed) list.push({ shape: SHAPES.ring, x, y: LAND, z, size: [1.2, 2, 1.2], color: color.aim });
       if (go.includes(i)) list.push({ shape: SHAPES.ring, x, y: LAND, z, size: i === aimed ? [1.25, 2, 1.25] : [1, 1, 1], color: i === aimed ? color.aim : color.go });
       if (state.clinics.includes(i)) {
         list.push({ shape: BOX, x: x - 25, y: LAND, z: z - 9, size: [14, 11, 14], color: color.clinic });
@@ -190,13 +204,26 @@ export function createBoard(onTravel) {
     pieces.fill(bake(list));
   }
 
+  // The light under the cubes. The city just hit flashes wide and fades.
+  function placeGlows(now) {
+    const list = [];
+    (shown ?? state.fever).forEach((fever, i) => {
+      const flash = i === hit?.town ? Math.max(0, 1 - (now - hit.start) / 700) : 0;
+      if (!fever && !flash) return;
+      const [x, z] = spot(i), { region } = TOWNS[i], wide = 62 + fever * 16 + flash * 130;
+      for (const y of flash ? [LAND + 0.7, DISC + 9.5] : [LAND + 0.7]) list.push(sheet(x, z, wide, wide, y, (region + 0.02) / REGIONS.length, (region + 0.98) / REGIONS.length));
+    });
+    glows.fill(new Float32Array(list.flat()));
+    return hit && now - hit.start < 700;
+  }
+
   function frame(now) {
     asked = false;
     if (!state || !cam.w) return;
     let moving = false;
     if (turning) {
       const t = Math.min(1, (now - turning.start) / 450), e = t * t * (3 - 2 * t);
-      for (const k of ['yaw', 'pitch', 'zoom', 'x', 'z']) cam[k] = turning.from[k] + (turning.to[k] - turning.from[k]) * e;
+      for (const k of ['yaw', 'pitch', 'home', 'zoom', 'x', 'z']) cam[k] = turning.from[k] + (turning.to[k] - turning.from[k]) * e;
       if (t < 1) moving = true; else turning = null;
     }
     for (const p of pawns.values()) {
@@ -209,6 +236,7 @@ export function createBoard(onTravel) {
       p.y = LAND + Math.sin(t * Math.PI) * 30;
       if (t < 1) moving = true; else p.from = null;
     }
+    if (placeGlows(now)) moving = true;
     cam.aim();
     people.fill(bake([...pawns.values()].map(p => ({ shape: SHAPES.pawn, x: p.x, y: p.y, z: p.z, color: p.color }))));
     const dark = [...pawns.values()].map(p => sheet(p.x + 4, p.z - 2, 38, 32, LAND + 0.8));
@@ -220,7 +248,9 @@ export function createBoard(onTravel) {
     painter.flat(m, sea, waves);
     painter.flat(m, printed, words);
     painter.flat(m, shade, shadows);
-    painter.solid(m, pieces, people);
+    painter.solid(m, pieces);
+    painter.flat(m, light, glows);
+    painter.solid(m, people);
     placeLabels();
     if (moving) wake();
   }
@@ -257,7 +287,7 @@ export function createBoard(onTravel) {
   const overTown = (x, y) => go.find(i => { const [u, v] = spot(i); return gap([u, LAND, v], x, y) < Math.max(16, 24 * size()); }) ?? -1;
   const aim = i => { if (i !== aimed) { aimed = i; placePieces(); wake(); } };
   const keepNear = () => {
-    const free = 1 - 1 / cam.zoom;
+    const free = 1 - 0.75 / cam.zoom;
     cam.x = Math.max(-BOARD.width / 2 * free, Math.min(BOARD.width / 2 * free, cam.x));
     cam.z = Math.max(-BOARD.height / 2 * free, Math.min(BOARD.height / 2 * free, cam.z));
   };
@@ -266,7 +296,7 @@ export function createBoard(onTravel) {
     const [x, y] = at(e);
     turning = null;
     canvas.setPointerCapture(e.pointerId);
-    hand = { x, y, lastX: x, lastY: y, moved: false, pawn: e.button === 0 && overPawn(x, y), slide: e.button === 2 || e.shiftKey };
+    hand = { x, y, lastX: x, lastY: y, moved: false, pawn: e.button === 0 && overPawn(x, y), turn: view === '3d' && (e.button === 2 || e.ctrlKey) };
   };
   canvas.oncontextmenu = e => e.preventDefault();
   canvas.onpointermove = e => {
@@ -286,9 +316,9 @@ export function createBoard(onTravel) {
       p.from = null;
       const near = go.map(i => { const [u, v] = spot(i); return [Math.hypot(u - p.x, v - p.z), i]; }).sort((a, b) => a[0] - b[0])[0];
       aim(near && near[0] < 42 ? near[1] : -1);
-    } else if (view === '3d' && !hand.slide) {
-      cam.yaw -= (x - hand.lastX) * 0.005;
-      cam.pitch = Math.max(0.5, Math.min(1.4, cam.pitch + (y - hand.lastY) * 0.004));
+    } else if (hand.turn) {
+      cam.yaw = Math.max(-0.7, Math.min(0.7, cam.yaw - (x - hand.lastX) * 0.004));
+      cam.pitch = Math.max(0.6, Math.min(1.45, cam.pitch + (y - hand.lastY) * 0.003));
     } else {
       const [a, b] = cam.toBoard(hand.lastX, hand.lastY), [c, d] = cam.toBoard(x, y);
       cam.x += a - c;
@@ -365,6 +395,19 @@ export function createBoard(onTravel) {
     settle();
   }
 
+  // Shows the board as it was at one moment of the night, with a flash on the city just hit. Null goes back to now.
+  function infect(fever, town) {
+    shown = fever;
+    hit = town === undefined ? null : { town, start: performance.now() };
+    if (state) { placePieces(); wake(); }
+  }
+  function point(town) {
+    if (town === pointed || !state) return;
+    pointed = town;
+    placePieces();
+    wake();
+  }
+
   new ResizeObserver(() => {
     const k = Math.min(2, devicePixelRatio || 1);
     cam.w = el.clientWidth;
@@ -374,5 +417,5 @@ export function createBoard(onTravel) {
     if (cam.w && state) { cam.aim(); frame(performance.now()); }
   }).observe(el);
   look(localStorage.getItem('feverlines-view') === '2d' ? '2d' : '3d');
-  return { el, update };
+  return { el, update, infect, point };
 }

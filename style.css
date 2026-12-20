@@ -82,6 +82,29 @@ a.player .icon { margin-left: auto; }
 .hex { display: grid; place-items: center; width: 46px; height: 50px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--own); color: var(--bg); }
 .hex .icon { width: 26px; height: 26px; }
 .corner { display: flex; margin: 0 12px 10px auto; }
+.hand { position: absolute; right: 340px; bottom: 12px; max-width: calc(50vw - 340px + 60px); display: flex; justify-content: flex-end; padding-left: 40px; }
+.city { --own: var(--soft); display: grid; align-content: space-between; justify-items: start; flex: 0 0 auto; width: 78px; height: 104px; padding: 8px; text-align: left; line-height: 1.15; background: linear-gradient(160deg, color-mix(in srgb, var(--own) 35%, var(--bg)), var(--bg) 70%); border: 1px solid var(--own); border-radius: 6px; color: var(--ink); overflow-wrap: anywhere; }
+.city .icon { color: var(--own); width: 28px; height: 28px; }
+.hand .city { margin-left: -14px; box-shadow: -4px 0 8px var(--bg); transition: transform .15s; }
+.hand .city:is(:hover, :focus-visible) { transform: translateY(-14px); z-index: 1; color: var(--ink); background: color-mix(in srgb, var(--own) 45%, var(--bg)); }
+.hand .city[aria-disabled=true] { color: var(--soft); border-color: color-mix(in srgb, var(--own) 60%, var(--bg)); background: linear-gradient(160deg, color-mix(in srgb, var(--own) 20%, var(--bg)), var(--bg) 70%); }
+.phase { position: fixed; z-index: 2; right: 12px; top: 160px; width: 316px; padding: 12px; display: grid; gap: 10px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--ink); border-radius: 6px; cursor: pointer; }
+.sign { display: flex; align-items: center; gap: 8px; }
+.sign b { font-size: 22px; }
+.drawn { display: flex; align-items: center; gap: 10px; }
+.drawn .city { margin-left: auto; }
+.calm { display: grid; place-items: center; min-height: 104px; color: var(--good); }
+.calm .icon { width: 56px; height: 56px; }
+.hits { display: grid; gap: 6px; }
+.hit { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hit > span { display: flex; align-items: center; gap: 6px; }
+.hit .city { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex: 1; width: auto; height: 38px; padding: 4px 10px; }
+.hit .city .icon { width: 20px; height: 20px; }
+.hit:is(.boil, .flare) > span > .icon { color: var(--danger); }
+.hit:not(.new) { opacity: .5; }
+.hit.new { animation: arrive .3s ease-out; }
+@keyframes arrive { from { transform: translateX(40px); opacity: 0; } }
+.cube { width: 11px; height: 11px; background: color-mix(in srgb, var(--own) 75%, white); border-radius: 2px; box-shadow: 0 0 9px var(--own); }
 .dock { position: absolute; right: 12px; bottom: 12px; width: 316px; padding: 12px; display: grid; gap: 10px; }
 .dock.now { border-top: 2px solid var(--accent); }
 .deck { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
@@ -96,7 +119,8 @@ a.player .icon { margin-left: auto; }
   .playing { overflow: auto; }
   .game { height: auto; display: grid; gap: 8px; padding: 8px; }
   .board { position: relative; height: 60dvh; }
-  .side, .dock, .over { position: static; width: auto; max-height: none; }
+  .side, .dock, .over, .hand { position: static; width: auto; max-width: none; max-height: none; }
+  .hand { justify-content: flex-start; overflow-x: auto; padding: 14px 0 0 14px; }
 }
 
 dialog { margin: auto; width: min(520px, calc(100vw - 32px)); padding: 20px; color: inherit; background: var(--panel); border: 1px solid var(--soft); border-radius: 6px; }

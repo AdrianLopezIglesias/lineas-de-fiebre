@@ -1,7 +1,7 @@
 // Each screen as HTML. Icons speak and data-tip explains them; data-do carries the action a button sends,
 // data-open the dialog it opens. main.js listens for both.
 import { REGIONS, TOWNS } from './map.js';
-import { LEVELS, ROLES, TOOLS, RATES, MAX_PLAYERS, MAX_PANIC, current, whyNot, samplesNeeded } from './game.js';
+import { LEVELS, ROLES, TOOLS, RATES, MAX_PLAYERS, MAX_PANIC, current, whyNot, cardsNeeded, cardsOf } from './game.js';
 import { icon } from './icons.js';
 
 export const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -55,19 +55,20 @@ const FIRST = [['panic', `Pierden si el pánico llega a ${MAX_PANIC} o se acaban
 const RULES = [
   ...FIRST,
   ['treat', 'Tratar baja la fiebre en uno. Con la vacuna, la limpia toda.'],
-  ['sample', 'Tomar una muestra, donde hay fiebre. Una por turno.'],
-  ['vial', 'Hacer una vacuna: cinco muestras iguales, en una clínica.'],
+  ['card', 'Tomar la carta de tu ciudad, si tiene fiebre. Una por turno. Al terminar el turno sale otra del mazo.'],
+  ['fly', 'Gastar una carta para volar a su ciudad.'],
+  ['vial', 'Hacer una vacuna: cinco cartas del mismo color, en una clínica.'],
   ['clinic', 'Construir una clínica cuesta dos acciones. Hay trenes directos entre clínicas.'],
-  ['trade', 'Intercambiar una muestra, en la misma ciudad.'],
+  ['trade', 'Intercambiar una carta, en la misma ciudad.'],
   ['night', 'Cada turno termina con una noche: la fiebre sube en algunas ciudades.'],
   ['flare', 'Una ciudad con tres que vuelve a subir se desborda a sus vecinas y suma pánico.'],
   ['check', 'Una región con vacuna y sin fiebre queda a salvo para siempre.'],
 ];
 
 function trades(s, me) {
-  return s.players.filter(o => o !== me).map(o => [o, REGIONS.flatMap((r, i) => [[me, o], [o, me]].map(([from, to]) => {
-    const action = { type: 'trade', from: from.id, to: to.id, region: i };
-    return whyNot(s, me.id, action) ? null : { action, region: i, gives: from === me, text: from === me ? `Dar ${r.strain} a ${o.name}` : `Recibir ${r.strain} de ${o.name}` };
+  return s.players.filter(o => o !== me).map(o => [o, [[me, o], [o, me]].flatMap(([from, to]) => from.cards.map(card => {
+    const action = { type: 'trade', from: from.id, to: to.id, card };
+    return whyNot(s, me.id, action) ? null : { action, card, gives: from === me, text: from === me ? `Dar ${TOWNS[card].name} a ${o.name}` : `Recibir ${TOWNS[card].name} de ${o.name}` };
   })).filter(Boolean)]).filter(([, list]) => list.length);
 }
 
@@ -79,7 +80,7 @@ const DIALOGS = {
   links: s => `<h2>Enlaces</h2><ul class="list">${s.phase === 'lobby' ? `<li class="player">${icon('people')}<span class="grow">Invitación</span>${copy('Copiar la invitación')}</li>` : ''}
     ${s.players.map(p => `<li class="player" ${own(s, p)}><i class="dot"></i><span>${esc(p.name)}</span><input readonly aria-label="Enlace de ${esc(p.name)}" value="${esc(linkOf(p))}">${copy(`Copiar el enlace de ${p.name}`, p)}</li>`).join('')}</ul>`,
   trade: (s, me) => `<h2>Intercambiar</h2><ul class="list">${trades(s, me).map(([o, list]) => `<li class="player" ${own(s, o)}><i class="dot"></i><span class="grow">${esc(o.name)}</span>
-    ${list.map(t => act(`strain${t.region}`, t.text, t.action, { extra: t.gives ? '↑' : '↓', cls: `r${t.region}` })).join('')}</li>`).join('')}</ul>`,
+    </li><li class="row">${list.map(t => act(`strain${TOWNS[t.card].region}`, t.text, t.action, { extra: `${TOWNS[t.card].name} ${t.gives ? '↑' : '↓'}`, cls: `r${TOWNS[t.card].region}` })).join('')}</li>`).join('')}</ul>`,
   express: s => `<h2>${TOOLS.express.name}</h2><div data-tool class="row">${people(s)}<select data-field="town" aria-label="Ciudad">${TOWNS.map((t, i) => [t.name, i]).sort((a, b) => a[0].localeCompare(b[0])).map(([n, i]) => `<option value="${i}">${n}</option>`).join('')}</select>
     ${act('express', 'Viajar', { type: 'tool', tool: 'express' }, { cls: 'go' })}</div>`,
   relief: () => `<h2>${TOOLS.relief.name}</h2><div class="row">${REGIONS.map((r, i) => act(`strain${i}`, r.name, { type: 'tool', tool: 'relief', region: i }, { cls: `r${i}`, extra: r.name })).join('')}</div>`,
@@ -88,21 +89,32 @@ export const dialog = (name, s, me) => `<button type="button" class="shut" data-
 
 // What the player can do where they stand: the same buttons sit in the panel and beside the piece.
 function actions(s, me, onlyReady) {
-  const ready = REGIONS.map((_, i) => i).filter(i => !s.vaccines[i] && me.samples[i] >= samplesNeeded(me));
+  const ready = REGIONS.map((_, i) => i).filter(i => !s.vaccines[i] && cardsOf(me, i).length >= cardsNeeded(me));
   const can = (name, text, action, more) => ({ why: whyNot(s, me.id, action), draw: why => act(name, text, action, { why, ...more }) });
   const swaps = s.phase === 'play' && me === current(s) && trades(s, me).length;
   return [
     can('treat', 'Tratar la fiebre', { type: 'treat' }),
-    can('sample', 'Tomar una muestra', { type: 'sample' }),
+    can('card', 'Tomar la carta de esta ciudad', { type: 'sample' }),
     can('clinic', 'Construir una clínica', { type: 'build' }),
-    { why: swaps ? '' : 'Nadie cerca tiene con qué.', draw: why => open('trade', 'Intercambiar muestras', 'trade', { why }) },
+    { why: swaps ? '' : 'Nadie cerca tiene con qué.', draw: why => open('trade', 'Intercambiar cartas', 'trade', { why }) },
     ...(ready.length ? ready : [0]).map(i => can('vial', ready.length ? `Hacer la vacuna de ${REGIONS[i].strain}` : 'Hacer una vacuna', { type: 'vaccine', region: i }, ready.length ? { cls: `r${i}` } : {})),
     can('end', 'Terminar el turno', { type: 'endTurn' }, { cls: 'go' }),
   ].filter(a => !onlyReady || !a.why).map(a => a.draw(a.why)).join('');
 }
 export const menu = (s, me) => (s.phase === 'play' && me === current(s) ? actions(s, me, true) : '');
 
-const samples = p => `<div class="row">${p.samples.map((n, i) => strain(i, `Muestras de ${REGIONS[i].strain}`, n)).join('')}</div>`;
+const counts = p => `<div class="row">${REGIONS.map((r, i) => strain(i, `Cartas de ${r.strain}: ${cardsOf(p, i).map(t => TOWNS[t].name).join(', ') || 'ninguna'}`, cardsOf(p, i).length)).join('')}</div>`;
+
+// A city card: its region's color and symbol, and the city's name.
+const face = t => `${icon(`strain${TOWNS[t].region}`)}<span>${TOWNS[t].name}</span>`;
+export const cityCard = t => `<div class="city" style="--own:var(--r${TOWNS[t].region})">${face(t)}</div>`;
+function hand(s, me) {
+  const cards = [...me.cards].sort((a, b) => TOWNS[a].region - TOWNS[b].region);
+  return `<div class="hand">${cards.map(t => {
+    const why = whyNot(s, me.id, { type: 'fly', card: t }), text = `${TOWNS[t].name}. ${why || 'Volar hasta ahí gasta la carta.'}`;
+    return `<button type="button" class="city" data-city="${t}" data-do='${JSON.stringify({ type: 'fly', card: t })}' ${tip(text)} ${why ? 'aria-disabled="true"' : ''} style="--own:var(--r${TOWNS[t].region})">${face(t)}</button>`;
+  }).join('')}</div>`;
+}
 const pips = (n, of, cls) => `<span class="pips ${cls}">${each(of, i => `<i class="${i < n ? 'on' : ''}"></i>`)}</span>`;
 const left = s => `<span class="stat" ${tip('Acciones restantes')}>${pips(s.actions, Math.max(s.actions, 4), 'act')}</span>`;
 
@@ -117,7 +129,7 @@ function status(s) {
 function player(s, p) {
   const now = s.phase === 'play' && p === current(s);
   return `<li class="mate ${now ? 'now' : ''}" ${own(s, p)}><span class="hex" ${tip(`${ROLES[p.role].name}. ${ROLES[p.role].text}`)}>${icon(p.role)}</span>
-    <div><div class="row between"><b>${esc(p.name)}</b>${now ? left(s) : `<span class="soft">${TOWNS[p.town].name}</span>`}</div>${samples(p)}</div></li>`;
+    <div><div class="row between"><b>${esc(p.name)}</b>${now ? left(s) : `<span class="soft">${TOWNS[p.town].name}</span>`}</div>${counts(p)}</div></li>`;
 }
 
 export function game(s, me) {
@@ -132,6 +144,7 @@ export function game(s, me) {
   return `<div class="game"><div id="board"></div>
     <div class="side west"><section class="panel"><ul>${s.players.map(p => player(s, p)).join('')}</ul>${open('help', 'Roles', 'roles', { cls: 'corner' })}</section></div>
     <div class="side east">${status(s)}<p class="news" ${tip('Lo último que pasó')}>${esc(s.log[0])}</p></div>
+    ${hand(s, me)}
     ${over || `<section class="panel dock ${mine ? 'now' : ''}" ${own(s, me)}><div class="row between"><span class="stat"><i class="dot"></i><b>${TOWNS[me.town].name}</b></span>${mine ? left(s) : ''}</div>
       <div class="deck">${actions(s, me)}</div>${tools ? `<div class="deck tools">${tools}</div>` : ''}</section>`}</div>`;
 }

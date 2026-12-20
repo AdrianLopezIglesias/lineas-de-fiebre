@@ -13,7 +13,8 @@ const PATHS = {
   strain3: 'M12 2l7 10-7 10-7-10ZM5 12h14',
   // what a player does
   treat: 'M10 14V5a2 2 0 014 0v9a4.500 4.500 0 11-4 0M12 10v7M18 5v6M15.800 8.800L18 11l2.200-2.200',
-  sample: 'M14 4l6 6M16 6l-9 9-3 5 5-3 9-9M11 11l3 3',
+  card: 'M6 3h12v18H6ZM9 7h3M12 11l3 3-3 3-3-3Z',
+  fly: 'M3 13l18-9-6 17-4-7ZM11 14l10-10',
   clinic: 'M3 11l9-8 9 8M5 10v11h14V10M12 11.500v6M9 14.500h6',
   trade: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
   end: 'M5 5l8 7-8 7ZM18 5v14',

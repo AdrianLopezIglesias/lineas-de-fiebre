@@ -1,8 +1,8 @@
-// The eye over the board. It always backs off just enough to fit the whole board, then zooms in from there.
+// The eye over the board. Its distance fits the whole board from the view's home angle, so turning never changes the size.
 const LENS = Math.tan(14 * Math.PI / 180);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-export const VIEWS = { '2d': { yaw: 0, pitch: 1.553 }, '3d': { yaw: 0, pitch: 1.02 } };
+export const VIEWS = { '2d': { yaw: 0, pitch: 1.553, home: 1.553 }, '3d': { yaw: 0, pitch: 1.02, home: 1.02 } };
 
 export function createCamera(width, depth) {
   const cam = { ...VIEWS['3d'], zoom: 1, x: 0, z: 0, w: 1, h: 1 };
@@ -17,11 +17,15 @@ export function createCamera(width, depth) {
   const stand = (x, z, away) => { dist = away; eye = [x - ahead[0] * away, -ahead[1] * away, z - ahead[2] * away]; };
   const spread = () => [0, 1].map(i => { const v = corners.map(c => place(c)[i]); return [Math.min(...v), Math.max(...v)]; });
 
-  cam.aim = () => {
-    const { yaw, pitch } = cam, cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const face = (yaw, pitch) => {
+    const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
     right = [cy, 0, -sy];
     ahead = [-sy * cp, -sp, -cy * cp];
     up = [-sy * sp, cp, -cy * sp];
+  };
+
+  cam.aim = () => {
+    face(0, cam.home);
     shift = [0, 0];
     let near = width * 0.8, far = width * 12;
     for (let i = 0; i < 24; i++) {
@@ -31,6 +35,7 @@ export function createCamera(width, depth) {
     }
     stand(0, 0, far);
     shift = spread().map(([a, b]) => -(a + b) / 2 / cam.zoom);
+    face(cam.yaw, cam.pitch);
     stand(cam.x, cam.z, far / cam.zoom);
   };
 
