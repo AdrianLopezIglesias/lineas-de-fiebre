@@ -156,6 +156,6 @@ export function createPainter(canvas) {
   };
 }
 
-// A rectangle lying on the board, as two triangles with the corners of an image.
-export const sheet = (x, z, w, d, y) => [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]
-  .flatMap(([u, v]) => [x + (u - 0.5) * w, y, z + (v - 0.5) * d, u, v]);
+// A rectangle lying on the board, as two triangles showing a part of an image, from its left to its right.
+export const sheet = (x, z, w, d, y, from = 0, to = 1) => [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]
+  .flatMap(([u, v]) => [x + (u - 0.5) * w, y, z + (v - 0.5) * d, from + u * (to - from), v]);

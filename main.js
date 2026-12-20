@@ -5,6 +5,7 @@ import * as views from './views.js';
 import { createBoard } from './board.js';
 import { icon } from './icons.js';
 import './tips.js';
+import { playPhase, stopPhase } from './phase.js';
 
 const $ = id => document.getElementById(id);
 const code = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -14,6 +15,7 @@ const notice = text => { $('notice').textContent = text; };
 let saved = null;
 let busy = false;
 let board = null;
+let night = null; // the last night shown, so a reload does not replay it
 
 // Redraws while keeping what is typed or chosen, the focus, and where the panel is scrolled.
 function paint(html) {
@@ -34,11 +36,15 @@ function drawGame(s, me) {
   board ??= createBoard(town => send({ type: 'travel', town }));
   $('board').replaceWith(board.el);
   board.update(s, me, views.menu(s, me));
+  if (night !== null && s.night && s.night.key !== night) playPhase(s, board);
+  else stopPhase();
+  night = s.night?.key ?? '';
 }
 
 function draw() {
   const { game, player } = address();
   document.body.classList.remove('playing');
+  if (saved?.state.phase !== 'play' && saved?.state.phase !== 'over') { stopPhase(); night = saved ? '' : null; }
   if (!game) { $('top').innerHTML = ''; return paint(views.home()); }
   if (!saved) { $('top').innerHTML = ''; return paint(views.missing()); }
   const s = saved.state, me = s.players.find(p => p.id === player);
@@ -147,7 +153,8 @@ async function refresh(force) {
   }
 }
 
-addEventListener('hashchange', () => { $('window').close(); notice(''); refresh(true); });
+document.addEventListener('pointerover', e => board?.point(Number(e.target.closest?.('[data-city]')?.dataset.city ?? -1)));
+addEventListener('hashchange', () => { night = null; saved = null; $('window').close(); notice(''); refresh(true); });
 document.addEventListener('visibilitychange', () => refresh());
 setInterval(refresh, 2000);
 await refresh(true);
