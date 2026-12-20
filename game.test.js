@@ -86,8 +86,8 @@ test('a fourth cube spills into the neighbours, also between two full cities', (
   assert.equal(rest, s.deck.length - 2);
   assert.ok(after.outbreaks >= 2);
   assert.equal(after.fever[town][2], 3);
-  const shown = after.night.before.map(f => [...f]);
-  after.night.steps.forEach(x => { shown[x.town][x.region] = x.level; });
+  const shown = after.films.at(-1).before.map(f => [...f]);
+  after.films.at(-1).steps.forEach(x => { shown[x.town][x.region] = x.level; });
   assert.deepEqual(shown, after.fever);
 });
 
@@ -103,7 +103,7 @@ test('a pandemic infects the bottom city and puts the discard back on top', () =
   assert.equal(infectionParts(next)[0].odds, RATES[1] / 10);
   assert.equal(next.deck.length, next.layers.reduce((a, b) => a + b));
   s.fever[bottom][TOWNS[bottom].region] = 3;
-  assert.deepEqual(apply(s, 'a', { type: 'draw' }, seeded(4)).night.steps.slice(0, 2).map(x => x.kind), ['flare', 'boil']);
+  assert.deepEqual(apply(s, 'a', { type: 'draw' }, seeded(4)).films.at(-1).steps.slice(0, 3).map(x => x.kind), ['pandemic', 'flare', 'boil']);
 });
 
 test('the odds of a pandemic follow what is left of the part on top', () => {
@@ -171,7 +171,7 @@ test('events work out of turn, and the archivist brings one back once', () => {
   s = apply(s, 'a', { type: 'recall', tool: 'lull' });
   assert.equal(s.players[0].kept, 'lull');
   s = turn(s, 'a');
-  assert.deepEqual(s.night.steps, []);
+  assert.deepEqual(s.films.at(-1).steps, []);
   s = apply(s, 'a', { type: 'tool', tool: 'lull' });
   assert.ok(!s.usedCards.includes('lull') && !s.players[0].kept);
 });
@@ -194,8 +194,34 @@ test('three ways to lose, one to win, and the host can play again', () => {
 test('a match from the older rules goes back to the lobby with its players', () => {
   const s = started(['a', 'b']);
   assert.equal(grow(s), s);
+  const { films, fallen, ...middle } = s;
+  assert.deepEqual([...grow(middle).fallen].sort(), [...fallen].sort());
   const { layers, ...old } = s;
   assert.deepEqual([grow(old).phase, grow(old).players.length], ['lobby', 2]);
+});
+
+test('films tell every screen what happened: nine cities one by one, each cube taken, each clinic and each card', () => {
+  let s = started(['a', 'b']);
+  assert.deepEqual(s.films[0].steps.map(x => x.level), [3, 3, 3, 2, 2, 2, 1, 1, 1]);
+  s = calm(['a', 'b'], ['warden']);
+  s.players[0].town = 5;
+  s.players[0].cards = [5];
+  s.fever[5][0] = 2;
+  s = apply(apply(s, 'a', { type: 'treat' }), 'a', { type: 'build' });
+  assert.deepEqual(s.films.slice(-2).map(f => [f.steps[0].kind, f.steps[0].town]), [['treat', 5], ['clinic', 5]]);
+  assert.equal(s.films.at(-1).steps[0].by, 'card');
+  assert.deepEqual([s.players[0].cards, s.films.at(-1).clinics], [[], [0]]);
+  s = apply(s, 'a', { type: 'draw' });
+  assert.deepEqual(s.films.at(-1).steps.map(x => x.kind), ['card', 'card']);
+  assert.deepEqual(s.films.map(f => f.n), s.films.map((_, i) => i + 1));
+});
+
+test('only the builder opens a clinic without the card of the city', () => {
+  for (const role of Object.keys(ROLES)) {
+    const s = calm(['a'], [role]);
+    Object.assign(s.players[0], { town: 5, cards: [1, 2] });
+    assert.equal(!whyNot(s, 'a', { type: 'build' }), role === 'mason', role);
+  }
 });
 
 test('whole matches of random play keep every card and cube in one place', () => {

@@ -88,6 +88,8 @@ function trades(s, me) {
 
 const towns = (list, draw) => `<div class="towns">${list.map(draw).join('')}</div>`;
 const town = t => `<span class="town" data-city="${t}" style="--own:var(--r${TOWNS[t].region})">${TOWNS[t].name}</span>`;
+const count = (s, t) => s.fever[t].reduce((a, b) => a + b);
+const cubes = (s, t) => `<span class="cubes" ${tip(`Cubos: ${count(s, t)}`)}>${s.fever[t].map((n, r) => `<i style="--own:var(--r${r})"></i>`.repeat(n)).join('')}</span>`;
 const percent = odds => `${Math.round(odds * 100)}%`;
 const clinicsFor = action => s => `<h2>¿Qué clínica se muda?</h2><div class="towns">${s.clinics.map(from => btn('clinic', TOWNS[from].name, `data-${action.type === 'tool' ? 'aim' : 'do'}="${esc(JSON.stringify({ ...action, from }))}"`, { extra: TOWNS[from].name })).join('')}</div>`;
 const DIALOGS = {
@@ -103,8 +105,12 @@ const DIALOGS = {
   recall: (s, me) => `<h2>Recuperar un evento</h2><div class="row">${s.usedCards.filter(c => TOOLS[c]).map(tool => act(tool, TOOLS[tool].text, { type: 'recall', tool }, { extra: TOOLS[tool].name })).join('')}</div>`,
   moveClinic: clinicsFor({ type: 'build' }),
   moveTent: clinicsFor({ type: 'tool', tool: 'tent' }),
-  infection: s => `<h2>Mazo de infección</h2>${infectionParts(s).map(part => `<section><h3>${icon('night')}${part.odds ? `Esta noche, cada una ${percent(part.odds)}` : 'Esta noche no salen'}</h3>${towns(part.towns, town)}</section>`).join('')}
-    <section><h3>${icon('flare')}Vuelven arriba con la próxima pandemia</h3>${towns(s.discard, town)}</section>`,
+  infection: s => {
+    const parts = infectionParts(s), fallen = REGIONS.map((_, i) => s.fallen.filter(t => TOWNS[t].region === i && (s.discard.includes(t) || s.deck.includes(t))));
+    const back = t => { const odds = parts.find(p => p.towns.includes(t))?.odds; return odds === undefined ? '' : `<span class="stat soft" ${tip(odds ? 'Volvió al mazo: puede salir esta noche' : 'Volvió al mazo')}>${icon('night')}${odds ? percent(odds) : ''}</span>`; };
+    return `<h2>Ciudades infectadas</h2><div class="fallen">${fallen.map((list, i) => `<section style="--own:var(--r${i})"><h3>${icon(`strain${i}`)}${REGIONS[i].name}</h3>
+      <ul>${list.sort((a, b) => count(s, b) - count(s, a) || TOWNS[a].name.localeCompare(TOWNS[b].name)).map(t => `<li><span>${TOWNS[t].name}</span>${back(t)}${cubes(s, t)}</li>`).join('')}</ul></section>`).join('')}</div>`;
+  },
 };
 export const dialog = (name, s, me) => `<button type="button" class="shut" data-close ${tip('Cerrar')}>${icon('close')}</button>${DIALOGS[name](s, me)}`;
 
@@ -119,7 +125,7 @@ function actions(s, me, onlyReady) {
   const used = s.usedCards.find(c => TOOLS[c]);
   return [
     ...(sick.length ? sick : [null]).map(region => can('treat', region === null ? 'Tratar la fiebre' : `Tratar ${REGIONS[region].strain}`, { type: 'treat', ...(region !== null && { region }) }, region === null ? {} : { cls: `r${region}` })),
-    full ? dialogOf('clinic', 'Mudar una clínica acá', 'moveClinic', whyNot(s, me.id, build)) : can('clinic', 'Construir una clínica', build),
+    full ? dialogOf('clinic', 'Mudar una clínica acá', 'moveClinic', whyNot(s, me.id, build)) : can('clinic', me.role === 'mason' ? 'Construir una clínica, sin gastar carta' : `Construir una clínica: gasta la carta de ${TOWNS[me.town].name}`, build),
     dialogOf('trade', 'Pasar una carta', 'trade', trades(s, me).length ? '' : 'Nadie acá tiene con qué.'),
     ...(ready.length ? ready : [0]).map(i => can('vial', ready.length ? `Hacer la vacuna de ${REGIONS[i].strain}` : 'Hacer una vacuna', { type: 'vaccine', region: i }, ready.length ? { cls: `r${i}` } : {})),
     ...(me.role === 'archivist' ? [dialogOf('archivist', 'Recuperar un evento', 'recall', used ? whyNot(s, me.id, { type: 'recall', tool: used }) : 'Todavía no se usó ningún evento.')] : []),
@@ -156,7 +162,7 @@ function cardDeck(s) {
 function tonight(s) {
   const parts = infectionParts(s).filter(p => p.odds), few = parts.filter(p => p.towns.length <= 12);
   return `<div class="row between">${stat('night', `Ciudades que se infectan cada noche. Sube con cada pandemia: ${s.flaresSeen} de ${s.flares}.`, `<span class="rates">${RATES.map((n, i) => `<i class="${i === s.flaresSeen ? 'on' : ''}">${n}</i>`).join('')}</span>`)}
-      ${open('cubes', 'Mazo de infección: ciudades por salir y ya salidas', 'infection', { extra: `${s.deck.length} · ${s.discard.length}` })}</div>
+      ${open('cubes', 'Ciudades infectadas', 'infection', { extra: s.fallen.length })}</div>
     ${s.lull ? stat('lull', TOOLS.lull.text, '') : few.map(p => `<div class="towns" ${tip(`Cada una puede salir esta noche: ${percent(p.odds)}`)}><b>${percent(p.odds)}</b>${p.towns.map(town).join('')}</div>`).join('')}`;
 }
 
@@ -177,7 +183,7 @@ function player(s, p, me, aiming) {
   const events = [...p.tools, ...(p.kept ? [p.kept] : [])].map(id => `<span class="stat" ${tip(`${TOOLS[id].name}. ${TOOLS[id].text}`)}>${icon(id)}</span>`).join('');
   const lead = s.step === 'act' && me === current(s) && me.role === 'conductor' && p !== me && s.phase === 'play';
   return `<li class="mate ${now ? 'now' : ''}" ${own(s, p)}><span class="hex" ${tip(`${ROLES[p.role].name}. ${ROLES[p.role].text}`)}>${icon(p.role)}</span>
-    <div><div class="row between"><b>${esc(p.name)}</b>${now && s.step === 'act' ? left(s) : ''}${lead ? aim('conductor', `Mover a ${p.name}`, { type: 'travel', who: p.id }, { on: aiming?.type === 'travel' && aiming.who === p.id, why: s.actions ? '' : 'No te quedan acciones.' }) : ''}</div>
+    <div><div class="row between"><b><kbd>${s.players.indexOf(p) + 1}</kbd>${esc(p.name)}</b>${now && s.step === 'act' ? left(s) : ''}${lead ? aim('conductor', `Mover a ${p.name}`, { type: 'travel', who: p.id }, { on: aiming?.type === 'travel' && aiming.who === p.id, why: s.actions ? '' : 'No te quedan acciones.' }) : ''}</div>
     <div class="row between"><span class="soft">${TOWNS[p.town].name}</span><span class="row">${events}<span class="stat ${size > MAX_HAND ? 'bad' : 'soft'}" ${tip(`Cartas en la mano: ${size} de ${MAX_HAND}`)}>${icon('card')}${size}</span></span></div>
     ${counts(p)}</div></li>`;
 }

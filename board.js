@@ -9,9 +9,11 @@ const token = name => getComputedStyle(document.documentElement).getPropertyValu
 const tint = name => rgb(token(name));
 const LAND = 8, NODE = 14;
 
+const SMALL = 0.6; // the pawns, next to the size they are drawn in
+
 const SHAPES = {
   roof: lathe([[12, 0], [0, 9]], 4),
-  pawn: lathe([[10, 0], [10, 4], [7.5, 6], [4.6, 10], [3.8, 21], [7, 24], [3.4, 26], [6, 28], [7.2, 32], [6, 37], [3.4, 39], [0, 40]]),
+  pawn: lathe([[10, 0], [10, 4], [7.5, 6], [4.6, 10], [3.8, 21], [7, 24], [3.4, 26], [6, 28], [7.2, 32], [6, 37], [3.4, 39], [0, 40]].map(p => p.map(n => n * SMALL))),
 };
 
 const spot = i => [TOWNS[i].x - BOARD.width / 2, TOWNS[i].y - BOARD.height / 2];
@@ -182,7 +184,7 @@ function standing(s) {
   return new Map(s.players.map((p, i) => {
     const here = s.players.filter(o => o.town === p.town), n = here.indexOf(p), row = Math.floor(n / 3);
     const wide = Math.min(3, here.length - row * 3), [x, z] = spot(p.town);
-    return [p.id, { x: x + (n % 3 - (wide - 1) / 2) * 34, z: z - 24 - row * 36 }];
+    return [p.id, { x: x + (n % 3 - (wide - 1) / 2) * 20, z: z - 21 - row * 20 }];
   }));
 }
 
@@ -198,7 +200,7 @@ export function createBoard(onTravel) {
   if (!painter) {
     el.innerHTML = '<p class="card">Este navegador no puede dibujar el tablero.</p>';
     const nothing = () => {};
-    return { el, update: nothing, point: nothing, beginFilm: nothing, endFilm: nothing, frameRegion: nothing, frameTown: nothing, drop: nothing, burst: nothing };
+    return { el, update: nothing, point: nothing, beginFilm: nothing, endFilm: nothing, frameRegion: nothing, frameTown: nothing, drop: nothing, lift: nothing, land: nothing, burst: nothing };
   }
   const cam = createCamera(BOARD.width * 0.9, BOARD.height + 24);
   const fixed = painter.solids(), pieces = painter.solids(), people = painter.solids(), words = painter.flats(), waves = painter.flats(), glows = painter.flats(), reach = painter.flats(), shadows = painter.flats();
@@ -210,7 +212,7 @@ export function createBoard(onTravel) {
   const cubes = REGIONS.map((_, i) => tint(`r${i}`).map(c => (c * 0.72 + 0.28) * 1.3));
   const color = { clinic: tint('ink'), roof: tint('good') };
   let state = null, mine = null, moved = null, go = [], aimed = -1, open = false, hand = null, turning = null, asked = false, view = '3d';
-  let shown = null, pointed = -1, before = null, last = 0;
+  let shown = null, shownClinics = null, pointed = -1, before = null, last = 0;
   let falling = [], flashes = [];
   const keys = new Set();
   const pawns = new Map();
@@ -226,25 +228,38 @@ export function createBoard(onTravel) {
     return { shape: BOX, x: x + Math.cos(a) * 7.5, y: y + Math.floor(n / 3) * 9.5, z: z + Math.sin(a) * 7.5, size: [9, 9, 9], turn: 0.4 + n, color: cubes[region] };
   }
 
+  const clinics = () => shownClinics ?? state.clinics;
+  function clinic(town, y) {
+    const [x, z] = spot(town);
+    return [{ shape: BOX, x: x - 25, y, z: z - 9, size: [14, 11, 14], color: color.clinic }, { shape: SHAPES.roof, x: x - 25, y: y + 11, z: z - 9, turn: Math.PI / 4, color: color.roof }];
+  }
+
   function placePieces() {
     const list = [];
     TOWNS.forEach((_, i) => {
-      const [x, z] = spot(i);
       colorsOf(i, (shown ?? state.fever)[i]).forEach((region, n) => list.push(cube(i, n, LAND, region)));
-      if (state.clinics.includes(i)) {
-        list.push({ shape: BOX, x: x - 25, y: LAND, z: z - 9, size: [14, 11, 14], color: color.clinic });
-        list.push({ shape: SHAPES.roof, x: x - 25, y: LAND + 11, z: z - 9, turn: Math.PI / 4, color: color.roof });
-      }
+      if (clinics().includes(i)) list.push(...clinic(i, LAND));
     });
     pieces.fill(bake(list));
   }
 
-  // Cubes on their way down. Each lands with a short flash and then belongs to its city.
-  function fallingCubes(now) {
+  // Pieces in the air. What falls lands with a short flash and then belongs to its city; a cube taken away goes up and shrinks.
+  function flyingPieces(now) {
     const list = [];
     falling = falling.filter(f => {
       const t = (now - f.start) / 650;
+      if (f.up) {
+        if (t < 1) { const up = Math.max(0, t), c = cube(f.town, f.place, LAND + 120 * up * up, f.region); list.push({ ...c, size: c.size.map(n => n * (1 - up * up)) }); }
+        return t < 1;
+      }
       if (t < 0) return true;
+      if (f.clinic) {
+        if (t < 1) { list.push(...clinic(f.town, LAND + 230 * (1 - t * t))); return true; }
+        shownClinics.push(f.town);
+        flashes.push({ town: f.town, light: `r${own(f.town)}`, wide: 200, start: now, time: 700 });
+        placePieces();
+        return false;
+      }
       if (t < 1) { list.push(cube(f.town, f.place, LAND + 230 * (1 - t * t), f.region)); return true; }
       shown[f.town][f.region] = Math.max(shown[f.town][f.region], f.n + 1);
       flashes.push({ town: f.town, light: `r${f.region}`, wide: 130, start: now, time: 600 });
@@ -263,7 +278,7 @@ export function createBoard(onTravel) {
     }
     if (turnOf) {
       const p = pawns.get(turnOf.id), i = state.players.indexOf(turnOf), breath = Math.sin(now / 500);
-      for (const y of [LAND + 0.7, p.y + 14]) list.push(lit(`p${i}`, p.x, p.z, 74 + breath * 8, y));
+      for (const y of [LAND + 0.7, p.y + 9]) list.push(lit(`p${i}`, p.x, p.z, 48 + breath * 5, y));
     }
     glows.fill(new Float32Array(list.flat()));
     const waiting = shown ? [] : go.filter(i => i !== aimed && i !== pointed).map(i => ring(i, 21 + 3.5 * Math.sin(now / 650), false));
@@ -304,13 +319,13 @@ export function createBoard(onTravel) {
       p.y = LAND + Math.sin(t * Math.PI) * 30;
       if (t < 1) moving = true; else p.from = null;
     }
-    const air = fallingCubes(now);
+    const air = flyingPieces(now);
     if (placeLights(now) || falling.length) moving = true;
     cam.aim();
     const bright = p => (state.phase !== 'play' || shown ? 1 : p.now ? 1.35 : 0.4);
     people.fill(bake([...air, ...[...pawns.values()].map(p => ({ shape: SHAPES.pawn, x: p.x, y: p.y, z: p.z, color: p.color.map(c => c * bright(p)) }))]));
-    const dark = [...pawns.values()].map(p => sheet(p.x + 4, p.z - 2, 38, 32, LAND + 0.8));
-    state.clinics.forEach(i => { const [x, z] = spot(i); dark.push(sheet(x - 22, z - 11, 38, 34, LAND + 0.8)); });
+    const dark = [...pawns.values()].map(p => sheet(p.x + 2.5, p.z - 1, 23, 19, LAND + 0.8));
+    clinics().forEach(i => { const [x, z] = spot(i); dark.push(sheet(x - 22, z - 11, 38, 34, LAND + 0.8)); });
     shadows.fill(new Float32Array(dark.flat()));
     const m = cam.matrix();
     painter.begin();
@@ -328,7 +343,7 @@ export function createBoard(onTravel) {
 
   function placeLabels() {
     for (const p of pawns.values()) {
-      const [x, y] = cam.toScreen([p.x, p.y + 42, p.z]);
+      const [x, y] = cam.toScreen([p.x, p.y + 26, p.z]);
       p.chip.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     }
     const me = mine && pawns.get(mine.id);
@@ -354,7 +369,7 @@ export function createBoard(onTravel) {
   const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const gap = (p, x, y) => { const [u, v] = cam.toScreen(p); return Math.hypot(u - x, v - y); };
   const size = () => { const [a] = cam.toScreen([0, 0, 0]), [b] = cam.toScreen([Math.cos(cam.yaw) * 100, 0, -Math.sin(cam.yaw) * 100]); return Math.abs(b - a) / 100; };
-  const overPawn = (x, y) => { const p = moved && pawns.get(moved); return p && go.canAct && gap([p.x, p.y + 20, p.z], x, y) < Math.max(20, 26 * size()); };
+  const overPawn = (x, y) => { const p = moved && pawns.get(moved); return p && go.canAct && gap([p.x, p.y + 12, p.z], x, y) < Math.max(16, 17 * size()); };
   const overTown = (x, y) => go.find(i => { const [u, v] = spot(i); return gap([u, LAND, v], x, y) < Math.max(16, 24 * size()); }) ?? -1;
   const aim = i => { if (i !== aimed) { aimed = i; wake(); } };
   const keepNear = () => {
@@ -384,7 +399,7 @@ export function createBoard(onTravel) {
     canvas.style.cursor = 'grabbing';
     if (hand.pawn) {
       const p = pawns.get(moved);
-      [p.x, p.z] = cam.toBoard(x, y, 44);
+      [p.x, p.z] = cam.toBoard(x, y, 38);
       p.held = true;
       p.from = null;
       const near = go.map(i => { const [u, v] = spot(i); return [Math.hypot(u - p.x, v - p.z), i]; }).sort((a, b) => a[0] - b[0])[0];
@@ -473,13 +488,14 @@ export function createBoard(onTravel) {
   }
 
   // The film of a night. Until it ends the board shows its own copy of the fever, and takes no orders.
-  function beginFilm(fever) {
+  function beginFilm(fever, clinicsThen) {
     // The player's own view: where the camera was heading, if it was still turning.
     const { yaw, pitch, home, zoom, x, z } = turning ? turning.to : cam;
     before ??= { yaw, pitch, home, zoom, x, z };
     if (hand) { hand = null; settle(); }
     keys.clear();
     shown = fever.map(here => [...here]);
+    shownClinics = [...clinicsThen];
     falling = [];
     flashes = [];
     aimed = -1;
@@ -488,7 +504,7 @@ export function createBoard(onTravel) {
     wake();
   }
   function endFilm() {
-    shown = null;
+    shown = shownClinics = null;
     falling = [];
     flashes = [];
     if (before) turnTo(before, 900);
@@ -504,14 +520,25 @@ export function createBoard(onTravel) {
     const [x, z] = spot(town);
     turnTo({ x, z, yaw: 0, zoom: 3.2 }, time);
   }
-  function drop(falls) {
+  function drop(town, region, from, to, gap) {
     const start = performance.now();
-    falls.forEach(({ town, region, from, to }, i) => {
-      for (let n = from; n < to; n++) {
-        const then = shown[town].map((count, r) => (r === region ? n + 1 : count));
-        falling.push({ town, region, n, place: colorsOf(town, then).lastIndexOf(region), start: start + i * 120 + (n - from) * 90 });
-      }
-    });
+    for (let n = from; n < to; n++) {
+      const then = shown[town].map((count, r) => (r === region ? n + 1 : count));
+      falling.push({ town, region, n, place: colorsOf(town, then).lastIndexOf(region), start: start + (n - from) * gap });
+    }
+    wake();
+  }
+  function lift(town, region, from, to) {
+    const start = performance.now(), first = colorsOf(town, shown[town]).indexOf(region);
+    for (let n = from - 1; n >= to; n--) falling.push({ town, region, up: true, place: first + n, start: start + (from - 1 - n) * 120 });
+    shown[town][region] = to;
+    placePieces();
+    wake();
+  }
+  function land(town, from) {
+    shownClinics = shownClinics.filter(t => t !== from);
+    falling.push({ town, clinic: true, start: performance.now() });
+    placePieces();
     wake();
   }
   function burst(town) {
@@ -519,6 +546,16 @@ export function createBoard(onTravel) {
     for (let i = 0; i < 3; i++) flashes.push({ town, light: 'danger', wide: 260, start: start + i * 350, time: 600 });
     wake();
   }
+  // Space looks at your own pawn, and 1 to 6 at the pawn of each player, in the order of the panel.
+  document.addEventListener('keydown', e => {
+    const n = /^(?:Digit|Numpad)([1-6])$/.exec(e.code)?.[1], p = e.code === 'Space' ? mine : n && state?.players[n - 1];
+    if (!p || e.ctrlKey || e.metaKey || e.altKey || shown || !el.isConnected || e.target.matches('input, select') || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    if (e.target.matches('button')) e.target.blur();
+    const { x, z } = standing(state).get(p.id);
+    turnTo({ x, z, zoom: Math.max(cam.zoom, 2.6) });
+  });
+
   const letter = e => ({ KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd' }[e.code]);
   document.addEventListener('keydown', e => {
     if (!letter(e) || e.ctrlKey || e.metaKey || e.altKey || shown || !el.isConnected || e.target.matches('input, select') || document.querySelector('dialog[open]')) return;
@@ -543,5 +580,5 @@ export function createBoard(onTravel) {
     if (cam.w && state) { cam.aim(); frame(performance.now()); }
   }).observe(el);
   look(localStorage.getItem('feverlines-view') === '2d' ? '2d' : '3d');
-  return { el, update, point, beginFilm, endFilm, frameRegion, frameTown, drop, burst };
+  return { el, update, point, beginFilm, endFilm, frameRegion, frameTown, drop, lift, land, burst };
 }
