@@ -346,7 +346,7 @@ export function createBoard(onTravel) {
     views.querySelectorAll('[data-view="2d"], [data-view="3d"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view));
     turnTo({ ...VIEWS[view], zoom: 1, x: 0, z: 0 });
   }
-  views.onclick = e => { const v = e.target.dataset.view; if (v) look(v === 'center' ? view : v); };
+  views.onclick = e => { const v = e.target.closest('[data-view]')?.dataset.view; if (v) look(v === 'center' ? view : v); };
 
   const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const gap = (p, x, y) => { const [u, v] = cam.toScreen(p); return Math.hypot(u - x, v - y); };
@@ -469,7 +469,9 @@ export function createBoard(onTravel) {
 
   // The film of a night. Until it ends the board shows its own copy of the fever, and takes no orders.
   function beginFilm(fever) {
-    before ??= { yaw: cam.yaw, pitch: cam.pitch, home: cam.home, zoom: cam.zoom, x: cam.x, z: cam.z };
+    // The player's own view: where the camera was heading, if it was still turning.
+    const { yaw, pitch, home, zoom, x, z } = turning ? turning.to : cam;
+    before ??= { yaw, pitch, home, zoom, x, z };
     if (hand) { hand = null; settle(); }
     keys.clear();
     shown = [...fever];
