@@ -27,7 +27,7 @@ export const TOOLS = {
   express: { name: 'Pasaje expreso', text: 'Lleva a un jugador a cualquier pueblo.' },
   lull: { name: 'Canción de cuna', text: 'Esta noche la fiebre no sube.' },
   relief: { name: 'Tren de ayuda', text: 'Baja la fiebre en uno en toda una región.' },
-  shift: { name: 'Café cargado', text: 'Suma dos acciones a este turno.' },
+  shift: { name: 'Mate amargo', text: 'Suma dos acciones a este turno.' },
   tent: { name: 'Clínica de lona', text: 'Abre una clínica en tu pueblo.' },
 };
 
@@ -57,6 +57,13 @@ export function reachable(s, p) {
 
 export const newGame = () => ({ phase: 'lobby', level: 'calm', roleMode: 'random', players: [], log: [] });
 
+// A game started on a smaller map gets the towns added since, free of fever.
+export function grow(s) {
+  if (!s.fever || s.fever.length >= TOWNS.length) return s;
+  const added = TOWNS.map((_, i) => i).slice(s.fever.length);
+  return { ...s, fever: [...s.fever, ...added.map(() => 0)], discard: [...s.discard, ...added] };
+}
+
 function begin(s, rng) {
   const taken = s.roleMode === 'pick' ? s.players.map(p => p.wants).filter(Boolean) : [];
   const free = shuffle(Object.keys(ROLES).filter(r => !taken.includes(r)), rng);
@@ -70,7 +77,7 @@ function begin(s, rng) {
   });
   REGIONS.forEach((_, region) => {
     const towns = shuffle(TOWNS.map((_, i) => i).filter(i => i && TOWNS[i].region === region), rng);
-    [3, 2, 1].forEach((level, i) => { s.fever[towns[i]] = level; });
+    [3, 2, 2, 1].forEach((level, i) => { s.fever[towns[i]] = level; });
   });
   for (const p of s.players) {
     p.role = (s.roleMode === 'pick' && p.wants) || free.pop();
@@ -79,7 +86,7 @@ function begin(s, rng) {
     p.tools = [pick(Object.keys(TOOLS), rng)];
   }
   s.actions = actionsFor(s.players[0]);
-  say(s, 'Salen los primeros trenes de Crosswell.');
+  say(s, `Salen los primeros trenes de ${TOWNS[0].name}.`);
 }
 
 // Raises fever in a town. Above 3 it boils over into its neighbours, each town once per chain.

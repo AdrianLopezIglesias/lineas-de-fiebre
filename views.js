@@ -1,7 +1,7 @@
 // Each screen as HTML. Buttons carry the action they send in data-do; main.js listens for them.
 import { REGIONS, TOWNS } from './map.js';
-import { LEVELS, ROLES, TOOLS, RATES, MAX_PLAYERS, MAX_PANIC, current, whyNot, samplesNeeded } from './game.js';
-import { board } from './board.js';
+import { LEVELS, ROLES, TOOLS, RATES, MAX_PLAYERS, MAX_PANIC, current, whyNot, reachable, samplesNeeded } from './game.js';
+import { PAWN_COLORS } from './board.js';
 
 export const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const options = (list, chosen) => list.map(([v, t]) => `<option value="${esc(v)}" ${v === chosen ? 'selected' : ''}>${esc(t)}</option>`).join('');
@@ -14,7 +14,7 @@ export const home = () => `<div class="page"><section class="card main"><h1>Fren
   <form id="create" class="row"><input id="name" maxlength="16" required aria-label="Tu nombre" placeholder="Tu nombre" autocomplete="off"><button>Crear partida</button></form></section>
   ${rules()}</div>`;
 
-const rules = () => `<section class="card"><h2>Cómo se juega</h2><ul class="list">
+export const rules = () => `<section class="card"><h2>Cómo se juega</h2><ul class="list">
   <li>Ganan cuando están hechas las cuatro vacunas. Pierden si el pánico llega a ${MAX_PANIC} o se acaban los días.</li>
   <li>En tu turno tenés cuatro acciones: viajar, tratar, tomar una muestra, intercambiar, construir una clínica (cuesta dos) o hacer una vacuna.</li>
   <li>Las muestras salen de pueblos con fiebre, una por turno. Con cinco de una cepa se hace su vacuna, en cualquier clínica.</li>
@@ -92,7 +92,8 @@ function turn(s, me) {
   const swaps = trades(s, me);
   const ready = REGIONS.map((_, i) => i).filter(i => !s.vaccines[i] && me.samples[i] >= samplesNeeded(me));
   return `<section class="card main"><h1>Tu turno</h1>
-    <p>Acciones restantes: ${s.actions}. Estás en ${TOWNS[me.town].name}. Para viajar, tocá un pueblo con borde grueso.</p>
+    <p>Acciones restantes: ${s.actions}. Estás en ${TOWNS[me.town].name}. Arrastrá tu ficha a un pueblo con aro amarillo, o tocala para ver qué podés hacer.</p>
+    ${s.actions ? `<form id="travel" class="row"><select id="stop" aria-label="Pueblo">${options(reachable(s, me).map(t => [t, TOWNS[t].name]))}</select><button>Viajar</button></form>` : ''}
     <div class="actions">${can('Tratar fiebre', { type: 'treat' })}${can('Tomar muestra', { type: 'sample' })}${can('Construir clínica', { type: 'build' })}${act('Terminar turno', { type: 'endTurn' })}</div>
     ${ready.map(i => can(`Hacer vacuna de ${REGIONS[i].strain}`, { type: 'vaccine', region: i })).join('')}
     ${swaps.length ? `<form id="trade" class="row"><select id="swap" aria-label="Intercambio">${options(swaps)}</select><button>Intercambiar</button></form>` : ''}</section>`;
@@ -100,18 +101,30 @@ function turn(s, me) {
 
 const samples = p => `<div class="samples">${p.samples.map((n, i) => `<span>${strain(i)} ${n}</span>`).join('')}</div>`;
 
+// What the player can do where they stand, shown beside their piece.
+export function menu(s, me) {
+  if (s.phase !== 'play' || me !== current(s)) return '';
+  const { region } = TOWNS[me.town];
+  const can = [['Tratar fiebre', { type: 'treat' }], ['Tomar muestra', { type: 'sample' }], ['Construir clínica', { type: 'build' }],
+    ...REGIONS.map((r, i) => [`Hacer vacuna de ${r.strain}`, { type: 'vaccine', region: i }]),
+    ...trades(s, me).map(([action, text]) => [esc(text), JSON.parse(action)])].filter(([, action]) => !whyNot(s, me.id, action));
+  return `<b>${TOWNS[me.town].name}, ${REGIONS[region].name}</b><span>Acciones restantes: ${s.actions}</span>
+    ${can.map(([text, action]) => act(text, action)).join('')}${act('Terminar turno', { type: 'endTurn' })}`;
+}
+
+export const meters = s => `<span>Día <b>${s.day}</b> de ${s.days}</span><span>Pánico <b class="${s.panic > 4 ? 'bad' : ''}">${s.panic}</b> de ${MAX_PANIC}</span>
+  <span>Suben por noche: <b>${s.lull ? 0 : RATES[s.flaresSeen]}</b></span><span>Vacunas:</span>
+  ${REGIONS.map((_, i) => `<span>${strain(i)} <b>${s.vaccines[i] ? 'hecha' : 'falta'}</b></span>`).join('')}`;
+
+const pawn = (s, p) => `<span class="strain" style="background:${PAWN_COLORS[s.players.indexOf(p)]}"></span>`;
+
 export function game(s, me) {
   const others = s.players.filter(p => p !== me);
-  return `<div class="game"><div class="column">
-    <section class="card meters"><span>Día <b>${s.day}</b> de ${s.days}</span><span>Pánico <b class="${s.panic > 4 ? 'bad' : ''}">${s.panic}</b> de ${MAX_PANIC}</span>
-      <span>Pueblos que suben por noche: <b>${s.lull ? 0 : RATES[s.flaresSeen]}</b></span>
-      ${REGIONS.map((_, i) => `<span>${strain(i)}: <b>${s.vaccines[i] ? 'vacuna hecha' : 'sin vacuna'}</b></span>`).join('')}</section>
-    <div class="map">${board(s, me)}</div>
-    <section class="card"><h2>Qué pasó</h2><ul>${s.log.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section></div>
+  return `<div class="game"><div id="board"></div>
     <div class="column">${turn(s, me)}
-    <section class="card"><h2>${ROLES[me.role].name}</h2><p>${ROLES[me.role].text}</p>${samples(me)}
+    <section class="card"><h2>${pawn(s, me)}${ROLES[me.role].name}</h2><p>${ROLES[me.role].text}</p>${samples(me)}
       ${me.tools.length ? `<ul class="list">${me.tools.map((t, n) => tool(s, me, t, n)).join('')}</ul>` : ''}</section>
-    ${others.length ? `<section class="card"><h2>Equipo</h2><ul class="list">${others.map(p => `<li><b>${esc(p.name)}</b>, ${ROLES[p.role].name}, en ${TOWNS[p.town].name}
+    ${others.length ? `<section class="card"><h2>Equipo</h2><ul class="list">${others.map(p => `<li>${pawn(s, p)}<b>${esc(p.name)}</b>, ${ROLES[p.role].name}, en ${TOWNS[p.town].name}
       <p class="soft">${ROLES[p.role].text}</p>${samples(p)}</li>`).join('')}</ul></section>` : ''}
-    ${rules()}</div></div>`;
+    <section class="card"><h2>Qué pasó</h2><ul>${s.log.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section></div></div>`;
 }

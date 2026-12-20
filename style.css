@@ -1,7 +1,7 @@
 :root {
   color-scheme: light;
   --sea: #cfdadd; --sheet: #f7f9f9; --ink: #1c2c33; --soft: #52656d; --line: #a9b9bf; --fever: #d2341b;
-  --r0: #d3bfb0; --r1: #b3cbd2; --r2: #d0bfcd; --r3: #cfcca6;
+  --r0: #dcb79c; --r1: #9cc6d3; --r2: #cfaecb; --r3: #d2cb88;
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -28,32 +28,33 @@ header a { color: inherit; font-weight: 700; text-decoration: none; }
 .list > li + li { border-top: 1px solid var(--line); padding-top: 12px; }
 .soft { color: var(--soft); }
 
-.game { max-width: 1400px; margin: auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+.game { padding: 8px; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) 320px; }
+.board { position: relative; overflow: hidden; min-height: 0; }
+.board canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.chips, .menu { position: absolute; left: 0; top: 0; }
+.chips { pointer-events: none; }
+.chips span { position: absolute; padding: 0 5px; border: 1px solid var(--ink); border-radius: 5px; background: var(--sheet); font-weight: 600; line-height: 1.3; }
+.chips .now { background: var(--ink); color: #fff; }
+.menu { display: grid; gap: 6px; padding: 10px; background: var(--sheet); border: 2px solid var(--ink); border-radius: 10px; }
+.views { position: absolute; right: 0; top: 0; display: grid; gap: 6px; }
 .column { display: grid; gap: 16px; min-width: 0; }
-.meters { display: flex; flex-wrap: wrap; gap: 4px 24px; }
-.meters b.bad { color: var(--fever); }
-.map { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: #dde6e8; }
-.map svg { display: block; width: 100%; min-width: 860px; height: auto; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .strain { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--ink); border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
 .samples { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
-@media (max-width: 900px) { .game { grid-template-columns: minmax(0, 1fr); } }
+/* Playing on a notebook: everything fits the window, and only the panel scrolls. */
+.playing header div { max-width: none; padding: 4px 8px; min-height: 0; }
+.playing #top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.playing #top .bad { color: var(--fever); }
+.playing #top .strain { margin-right: 4px; }
+@media (min-width: 901px) {
+  .playing { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  .playing main { flex: 1; min-height: 0; }
+  .playing .game { height: 100%; grid-template-rows: minmax(0, 1fr); }
+  .playing .column { gap: 8px; overflow-y: auto; align-content: start; }
+  .playing .card { padding: 12px; gap: 8px; }
+}
+@media (max-width: 900px) { .game { grid-template-columns: minmax(0, 1fr); } .board { height: 70dvh; } }
 
 dialog { margin: auto; width: min(560px, calc(100vw - 32px)); border: 1px solid var(--ink); border-radius: 10px; padding: 16px; color: inherit; background: var(--sheet); }
 dialog[open] { display: grid; gap: 16px; }
 dialog::backdrop { background: rgb(28 44 51 / .6); }
-
-svg text { font: 600 15px system-ui, sans-serif; fill: var(--ink); text-anchor: middle; }
-svg .region { font-size: 22px; opacity: .5; }
-.land { stroke-width: 84; stroke-linecap: round; }
-.rail { stroke: var(--ink); stroke-width: 2.5; opacity: .55; }
-.stop { fill: var(--sheet); stroke: var(--ink); stroke-width: 2; }
-.heat { fill: var(--fever); }
-.clinic { fill: var(--ink); }
-.reach { cursor: pointer; }
-.reach .stop { stroke-width: 5; }
-.reach:hover .stop, .reach:focus .stop { stroke: var(--fever); }
-.reach:focus { outline: none; }
-.pawn rect { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.5; }
-.pawn.now rect { fill: var(--ink); }
-.pawn.now text { fill: #fff; }
