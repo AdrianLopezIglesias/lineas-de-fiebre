@@ -1,5 +1,5 @@
 // Reads the game the address points to, draws it, and sends what the player does.
-import { newGame, apply, RuleError } from './game.js';
+import { newGame, apply, current, reachable, whyNot, RuleError } from './game.js';
 import { read, readRev, write, isLocal } from './store.js';
 import * as views from './views.js';
 import { createBoard } from './board.js';
@@ -16,6 +16,7 @@ let saved = null;
 let busy = false;
 let board = null;
 let playing = ''; // the night on screen right now
+let aiming = null; // an action waiting for its city, picked on the board
 
 // Redraws while keeping what is typed or chosen, the focus, and where the panel is scrolled.
 function paint(html) {
@@ -32,10 +33,16 @@ function paint(html) {
 
 function drawGame(s, me) {
   $('top').innerHTML = '';
-  paint(views.game(s, me));
-  board ??= createBoard(town => send({ type: 'travel', town }));
+  let towns = aiming ? views.targets(s, me, aiming) : [];
+  if (!towns.length) {
+    aiming = null;
+    const all = s.phase === 'play' && me === current(s) ? reachable(s, me) : [];
+    towns = all.length && !whyNot(s, me.id, { type: 'travel', town: all[0] }) ? all : [];
+  }
+  paint(views.game(s, me, aiming));
+  board ??= createBoard(town => { const action = { type: 'travel', ...aiming, town }; aiming = null; return send(action); });
   $('board').replaceWith(board.el);
-  board.update(s, me, views.menu(s, me));
+  board.update(s, me, views.menu(s, me), towns, aiming?.who ?? me.id);
   showNight(s);
 }
 
@@ -122,18 +129,21 @@ function copyOld(text, near) {
 }
 
 function press(el) {
-  const action = JSON.parse(el.dataset.do);
-  el.closest('[data-tool]')?.querySelectorAll('select[data-field], [data-field]:checked').forEach(f => {
-    action[f.dataset.field] = f.dataset.field === 'who' ? f.value : Number(f.value);
-  });
-  send(action);
+  aiming = null;
+  send(JSON.parse(el.dataset.do));
+}
+// Pressing the same button again lets the action go.
+function takeAim(json) {
+  aiming = json === JSON.stringify(aiming) ? null : JSON.parse(json);
+  draw();
 }
 
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-do], [data-open], [data-copy], [data-close]');
+  const el = e.target.closest('[data-do], [data-aim], [data-open], [data-copy], [data-close]');
   if (!el || el.getAttribute('aria-disabled')) return;
   const { open, copy } = el.dataset;
   if (el.dataset.do) { $('window').close(); press(el); }
+  else if (el.dataset.aim) { $('window').close(); takeAim(el.dataset.aim); }
   else if (open) {
     const { state } = saved;
     $('window').innerHTML = views.dialog(open, state, state.players.find(p => p.id === address().player));
@@ -144,6 +154,8 @@ document.addEventListener('click', async e => {
   } else $('window').close();
 });
 $('window').addEventListener('click', e => { if (e.target === e.currentTarget) e.target.close(); });
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && aiming && !$('window').open) takeAim('null'); });
 
 let offline = false;
 async function refresh(force) {
@@ -161,7 +173,7 @@ async function refresh(force) {
 }
 
 document.addEventListener('pointerover', e => board?.point(Number(e.target.closest?.('[data-city]')?.dataset.city ?? -1)));
-addEventListener('hashchange', () => { stopPhase(); saved = null; $('window').close(); notice(''); refresh(true); });
+addEventListener('hashchange', () => { stopPhase(); saved = null; aiming = null; $('window').close(); notice(''); refresh(true); });
 document.addEventListener('visibilitychange', () => refresh());
 setInterval(refresh, 2000);
 await refresh(true);

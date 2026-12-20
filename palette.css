@@ -5,11 +5,11 @@
   --sea: #123443;       /* the oceans */
   --land: #04080b;      /* the regions, black inside their outline */
   --panel: #0a1c27;     /* floating panels */
-  --line: #315363;      /* edges and dividers */
+  --line: #27424f;      /* edges and dividers */
   --ink: #e9f1f2;       /* text and icons */
   --soft: #94adb8;      /* what is read second */
   --accent: #ffd54a;    /* only what the player can do now */
-  --danger: #ff3d5a;    /* only panic */
+  --danger: #ff3d5a;    /* only epidemics and what is about to run out */
   --good: #5fd0a5;      /* a vaccine, a win */
   --r0: #ff7d3c; --r1: #2fc4f2; --r2: #c67bff; --r3: #a9e34b;                                     /* regions, strains, their cubes and cards */
   --p0: #4aa3ff; --p1: #3fbf83; --p2: #ff8fc0; --p3: #a58bff; --p4: #f4f5f5; --p5: #ff9b3d;       /* players */

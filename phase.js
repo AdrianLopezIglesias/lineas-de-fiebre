@@ -15,20 +15,20 @@ export function stopPhase() { finish?.(); }
 
 // What each shot shows: a whole region when the match starts, one city on any other night.
 function shots({ before, steps }) {
-  const fever = [...before];
-  const fall = list => list.map(({ town, level }) => {
-    const drop = { town, from: fever[town], to: level };
-    fever[town] = level;
+  const fever = before.map(here => [...here]);
+  const fall = list => list.map(({ town, region, level }) => {
+    const drop = { town, region, from: fever[town][region], to: level };
+    fever[town][region] = level;
     return drop;
   });
   if (steps.length && steps.every(s => s.kind === 'setup')) {
-    return REGIONS.map((r, region) => ({ region, name: r.name, falls: fall(steps.filter(s => TOWNS[s.town].region === region)) }));
+    return REGIONS.map((r, region) => ({ region, name: r.name, falls: fall(steps.filter(s => s.region === region)) })).filter(shot => shot.falls.length);
   }
-  return steps.map(step => ({ region: TOWNS[step.town].region, town: step.town, name: TOWNS[step.town].name, epidemic: step.kind === 'boil', falls: fall([step]) }));
+  return steps.map(step => ({ region: TOWNS[step.town].region, town: step.town, strain: step.region, name: TOWNS[step.town].name, epidemic: step.kind === 'boil', pandemic: step.kind === 'flare', falls: fall([step]) }));
 }
 
-const title = shot => `<div class="title ${shot.epidemic ? 'epidemic' : ''}" style="--own:var(--r${shot.region})">
-  ${shot.epidemic ? '<strong>¡EPIDEMIA!</strong>' : ''}<b>${icon(`strain${shot.region}`)}${shot.name}</b></div>`;
+const title = ({ epidemic, pandemic, name, region, strain = region }) => `<div class="title" style="--own:var(--r${strain})">
+  ${epidemic || pandemic ? `<strong>${epidemic ? '¡EPIDEMIA!' : '¡PANDEMIA!'}</strong>` : ''}<b>${icon(`strain${strain}`)}${name}</b></div>`;
 
 export function playPhase(s, board, done) {
   stopPhase();
