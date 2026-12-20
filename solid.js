@@ -29,6 +29,28 @@ export const BOX = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]].fla
   });
 });
 
+// A flat plate with any outline: its top is cut into triangles one corner at a time, its edge is a wall.
+export function plate(points, height) {
+  const out = [], cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const turn = Math.sign(points.reduce((sum, p, i) => { const q = points[(i + 1) % points.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0));
+  points.forEach((p, i) => {
+    const q = points[(i + 1) % points.length], long = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    const n = [(q[1] - p[1]) / long * turn, 0, (p[0] - q[0]) / long * turn];
+    for (const [c, y] of [[p, 0], [q, 0], [q, height], [p, 0], [q, height], [p, height]]) out.push(c[0], y, c[1], ...n);
+  });
+  const left = [...points];
+  for (let i = 0, misses = 0; left.length > 2 && misses <= left.length;) {
+    const k = i % left.length, a = left.at(k - 1), b = left[k], c = left[(k + 1) % left.length];
+    const hit = p => p !== a && p !== b && p !== c && [[a, b], [b, c], [c, a]].every(([u, v]) => cross(u, v, p) * turn >= 0);
+    if (cross(a, b, c) * turn > 0 && !left.some(hit)) {
+      for (const p of [a, b, c]) out.push(p[0], height, p[1], 0, 1, 0);
+      left.splice(k, 1);
+      misses = 0;
+    } else { i++; misses++; }
+  }
+  return out;
+}
+
 // Places shapes in the world as one list of numbers: position, normal and color per corner.
 export function bake(pieces) {
   const out = [];

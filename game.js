@@ -18,17 +18,17 @@ export const ROLES = {
   distiller: { name: 'Alquimista', text: 'Hace una vacuna con 4 muestras.' },
   postmaster: { name: 'Correo', text: 'Intercambia muestras con cualquiera, a cualquier distancia.' },
   mason: { name: 'Albañil', text: 'Construye una clínica con una acción.' },
-  warden: { name: 'Vigía', text: 'De noche la fiebre no sube en su pueblo ni en los vecinos.' },
+  warden: { name: 'Vigía', text: 'De noche la fiebre no sube en su ciudad ni en las vecinas.' },
   botanist: { name: 'Naturalista', text: 'Toma hasta dos muestras por turno.' },
   nightowl: { name: 'Insomne', text: 'Tiene cinco acciones por turno.' },
 };
 
 export const TOOLS = {
-  express: { name: 'Pasaje expreso', text: 'Lleva a un jugador a cualquier pueblo.' },
+  express: { name: 'Pasaje expreso', text: 'Lleva a un jugador a cualquier ciudad.' },
   lull: { name: 'Canción de cuna', text: 'Esta noche la fiebre no sube.' },
   relief: { name: 'Tren de ayuda', text: 'Baja la fiebre en uno en toda una región.' },
   shift: { name: 'Mate amargo', text: 'Suma dos acciones a este turno.' },
-  tent: { name: 'Clínica de lona', text: 'Abre una clínica en tu pueblo.' },
+  tent: { name: 'Clínica de lona', text: 'Abre una clínica en tu ciudad.' },
 };
 
 export class RuleError extends Error {}
@@ -192,7 +192,7 @@ const PLAY = {
     const from = s.players.find(o => o.id === a.from), to = s.players.find(o => o.id === a.to);
     need(from && to && from !== to && (from === p || to === p), 'Elegí un intercambio.');
     const other = from === p ? to : from;
-    need(other.town === p.town || [p.role, other.role].includes('postmaster'), 'Tienen que estar en el mismo pueblo.');
+    need(other.town === p.town || [p.role, other.role].includes('postmaster'), 'Tienen que estar en la misma ciudad.');
     need(from.samples[a.region] > 0, 'Esa muestra ya no está.');
     spend(s, 1);
     from.samples[a.region]--;
@@ -216,7 +216,7 @@ const PLAY = {
     need(i >= 0, 'No tenés esa herramienta.');
     if (a.tool === 'express') {
       const who = s.players.find(o => o.id === a.who);
-      need(who && TOWNS[a.town], 'Elegí un jugador y un pueblo.');
+      need(who && TOWNS[a.town], 'Elegí un jugador y una ciudad.');
       who.town = a.town;
     } else if (a.tool === 'lull') {
       need(!s.lull, 'Esta noche ya está en calma.');
