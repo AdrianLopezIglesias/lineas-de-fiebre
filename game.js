@@ -7,28 +7,28 @@ export const MAX_CLINICS = 6;
 export const RATES = [2, 2, 3, 3, 4, 4];
 
 export const LEVELS = {
-  calm: { name: 'Calm', days: 40, flares: 3 },
-  tense: { name: 'Tense', days: 36, flares: 4 },
-  dire: { name: 'Dire', days: 32, flares: 5 },
+  calm: { name: 'Tranquila', days: 40, flares: 3 },
+  tense: { name: 'Tensa', days: 36, flares: 4 },
+  dire: { name: 'Extrema', days: 32, flares: 5 },
 };
 
 export const ROLES = {
-  conductor: { name: 'Conductor', text: 'Rides up to two stops for one action.' },
-  nurse: { name: 'Field Nurse', text: 'Treating lowers fever by two.' },
-  distiller: { name: 'Distiller', text: 'Makes a vaccine with 4 samples.' },
-  postmaster: { name: 'Postmaster', text: 'Trades samples with anyone, at any distance.' },
-  mason: { name: 'Mason', text: 'Builds a clinic for one action.' },
-  warden: { name: 'Warden', text: 'Fever cannot rise at night in their town or next to it.' },
-  botanist: { name: 'Botanist', text: 'Takes up to two samples each turn.' },
-  nightowl: { name: 'Night Owl', text: 'Has five actions each turn.' },
+  conductor: { name: 'Maquinista', text: 'Viaja hasta dos paradas con una acción.' },
+  nurse: { name: 'Sanitarista', text: 'Al tratar, baja la fiebre en dos.' },
+  distiller: { name: 'Alquimista', text: 'Hace una vacuna con 4 muestras.' },
+  postmaster: { name: 'Correo', text: 'Intercambia muestras con cualquiera, a cualquier distancia.' },
+  mason: { name: 'Albañil', text: 'Construye una clínica con una acción.' },
+  warden: { name: 'Vigía', text: 'De noche la fiebre no sube en su pueblo ni en los vecinos.' },
+  botanist: { name: 'Naturalista', text: 'Toma hasta dos muestras por turno.' },
+  nightowl: { name: 'Insomne', text: 'Tiene cinco acciones por turno.' },
 };
 
 export const TOOLS = {
-  express: { name: 'Express ticket', text: 'Move any player to any town.' },
-  lull: { name: 'Lullaby broadcast', text: 'Nothing rises tonight.' },
-  relief: { name: 'Relief train', text: 'Lower fever by one in a whole region.' },
-  shift: { name: 'Strong coffee', text: 'Two more actions this turn.' },
-  tent: { name: 'Canvas clinic', text: 'Open a clinic where you are.' },
+  express: { name: 'Pasaje expreso', text: 'Lleva a un jugador a cualquier pueblo.' },
+  lull: { name: 'Canción de cuna', text: 'Esta noche la fiebre no sube.' },
+  relief: { name: 'Tren de ayuda', text: 'Baja la fiebre en uno en toda una región.' },
+  shift: { name: 'Café cargado', text: 'Suma dos acciones a este turno.' },
+  tent: { name: 'Clínica de lona', text: 'Abre una clínica en tu pueblo.' },
 };
 
 export class RuleError extends Error {}
@@ -79,7 +79,7 @@ function begin(s, rng) {
     p.tools = [pick(Object.keys(TOOLS), rng)];
   }
   s.actions = actionsFor(s.players[0]);
-  say(s, 'The first trains leave Crosswell.');
+  say(s, 'Salen los primeros trenes de Crosswell.');
 }
 
 // Raises fever in a town. Above 3 it boils over into its neighbours, each town once per chain.
@@ -88,20 +88,20 @@ function rise(s, town, boiled = new Set()) {
   if (s.fever[town] < 3) { s.fever[town]++; return; }
   boiled.add(town);
   s.panic++;
-  say(s, `${TOWNS[town].name} boiled over. Panic is ${s.panic}.`);
+  say(s, `${TOWNS[town].name} se desbordó. El pánico llegó a ${s.panic}.`);
   NEAR[town].forEach(t => rise(s, t, boiled));
 }
 
 function night(s, rng) {
   const quiet = new Set();
   s.players.filter(p => p.role === 'warden').forEach(p => [p.town, ...NEAR[p.town]].forEach(t => quiet.add(t)));
-  if (s.lull) { say(s, 'A calm night. Nothing rose.'); s.lull = false; return; }
+  if (s.lull) { say(s, 'Noche en calma: la fiebre no subió.'); s.lull = false; return; }
   if (s.flareDays.includes(s.day)) {
     s.flaresSeen++;
     const open = TOWNS.map((_, i) => i).filter(i => !quiet.has(i) && !isSafe(s, TOWNS[i].region));
     const town = pick(open, rng);
     if (town !== undefined) {
-      say(s, `Flare in ${TOWNS[town].name}. Nights get worse.`);
+      say(s, `Brote en ${TOWNS[town].name}. Las noches empeoran.`);
       if (s.fever[town] === 3) rise(s, town); else s.fever[town] = 3;
     }
   }
@@ -114,7 +114,7 @@ function night(s, rng) {
     risen.push(TOWNS[town].name);
     rise(s, town);
   }
-  say(s, risen.length ? `Night ${s.day}: fever rose in ${risen.join(', ')}.` : `Night ${s.day}: fever rose nowhere.`);
+  say(s, risen.length ? `Noche ${s.day}: subió la fiebre en ${risen.join(', ')}.` : `Noche ${s.day}: la fiebre no subió.`);
 }
 
 const end = (s, won, text) => { s.phase = 'over'; s.won = won; say(s, text); };
@@ -122,115 +122,115 @@ const end = (s, won, text) => { s.phase = 'over'; s.won = won; say(s, text); };
 const LOBBY = {
   join(s, _, a) {
     const name = String(a.name || '').trim().slice(0, 16);
-    need(name, 'Write your name first.');
-    need(s.players.length < MAX_PLAYERS, 'This game is full.');
-    need(!s.players.some(p => p.name.toLowerCase() === name.toLowerCase()), 'That name is taken.');
+    need(name, 'Escribí tu nombre.');
+    need(s.players.length < MAX_PLAYERS, 'La partida está completa.');
+    need(!s.players.some(p => p.name.toLowerCase() === name.toLowerCase()), 'Ese nombre ya está en uso.');
     s.players.push({ id: a.id, name, wants: '' });
   },
   want(s, p, a) {
-    need(s.roleMode === 'pick', 'Roles are random in this game.');
-    need(!a.role || ROLES[a.role], 'That role does not exist.');
-    need(!a.role || !s.players.some(o => o !== p && o.wants === a.role), 'Someone already has that role.');
+    need(s.roleMode === 'pick', 'En esta partida los roles son al azar.');
+    need(!a.role || ROLES[a.role], 'Ese rol no existe.');
+    need(!a.role || !s.players.some(o => o !== p && o.wants === a.role), 'Otra persona ya eligió ese rol.');
     p.wants = a.role;
   },
   setup(s, p, a) {
-    need(p === s.players[0], 'Only the host changes the setup.');
+    need(p === s.players[0], 'Solo quien creó la partida cambia la configuración.');
     if (LEVELS[a.level]) s.level = a.level;
     if (['random', 'pick'].includes(a.roleMode)) s.roleMode = a.roleMode;
   },
   remove(s, p, a) {
-    need(p === s.players[0] && a.id !== p.id, 'Only the host removes players.');
+    need(p === s.players[0] && a.id !== p.id, 'Solo quien creó la partida quita jugadores.');
     s.players = s.players.filter(o => o.id !== a.id);
   },
   start(s, p, _, rng) {
-    need(p === s.players[0], 'Only the host starts the game.');
+    need(p === s.players[0], 'Solo quien creó la partida la empieza.');
     begin(s, rng);
   },
 };
 
-const spend = (s, n) => { need(s.actions >= n, n > 1 ? `You need ${n} actions.` : 'No actions left.'); s.actions -= n; };
+const spend = (s, n) => { need(s.actions >= n, n > 1 ? `Necesitás ${n} acciones.` : 'No te quedan acciones.'); s.actions -= n; };
 
 const PLAY = {
   travel(s, p, a) {
-    need(reachable(s, p).includes(a.town), 'No train goes there from here.');
+    need(reachable(s, p).includes(a.town), 'Ningún tren va hasta ahí desde acá.');
     spend(s, 1);
     p.town = a.town;
   },
   treat(s, p) {
     const { name, region } = TOWNS[p.town];
-    need(s.fever[p.town], 'There is no fever here.');
+    need(s.fever[p.town], 'Acá no hay fiebre.');
     spend(s, 1);
     s.fever[p.town] = s.vaccines[region] ? 0 : Math.max(0, s.fever[p.town] - (p.role === 'nurse' ? 2 : 1));
-    say(s, `${p.name} treated ${name}.`);
-    if (isSafe(s, region)) say(s, `${REGIONS[region].name} is safe for good.`);
+    say(s, `${p.name} trató ${name}.`);
+    if (isSafe(s, region)) say(s, `${REGIONS[region].name}: a salvo para siempre.`);
   },
   sample(s, p) {
     const { region } = TOWNS[p.town];
-    need(s.fever[p.town], 'There is no fever here to sample.');
-    need(!s.vaccines[region], 'This strain already has a vaccine.');
-    need(s.samplesTaken < (p.role === 'botanist' ? 2 : 1), 'No more samples this turn.');
+    need(s.fever[p.town], 'Acá no hay fiebre para tomar muestras.');
+    need(!s.vaccines[region], 'Esta cepa ya tiene vacuna.');
+    need(s.samplesTaken < (p.role === 'botanist' ? 2 : 1), 'No podés tomar más muestras en este turno.');
     spend(s, 1);
     s.samplesTaken++;
     p.samples[region]++;
-    say(s, `${p.name} took a ${REGIONS[region].strain} sample.`);
+    say(s, `${p.name} tomó una muestra de ${REGIONS[region].strain}.`);
   },
   build(s, p) {
-    need(!s.clinics.includes(p.town), 'There is a clinic here already.');
-    need(s.clinics.length < MAX_CLINICS, 'All clinics are built.');
+    need(!s.clinics.includes(p.town), 'Acá ya hay una clínica.');
+    need(s.clinics.length < MAX_CLINICS, 'Ya están todas las clínicas construidas.');
     spend(s, p.role === 'mason' ? 1 : 2);
     s.clinics.push(p.town);
-    say(s, `${p.name} built a clinic in ${TOWNS[p.town].name}.`);
+    say(s, `${p.name} construyó una clínica en ${TOWNS[p.town].name}.`);
   },
   trade(s, p, a) {
     const from = s.players.find(o => o.id === a.from), to = s.players.find(o => o.id === a.to);
-    need(from && to && from !== to && (from === p || to === p), 'Choose a trade.');
+    need(from && to && from !== to && (from === p || to === p), 'Elegí un intercambio.');
     const other = from === p ? to : from;
-    need(other.town === p.town || [p.role, other.role].includes('postmaster'), 'You must be in the same town.');
-    need(from.samples[a.region] > 0, 'That sample is not there to give.');
+    need(other.town === p.town || [p.role, other.role].includes('postmaster'), 'Tienen que estar en el mismo pueblo.');
+    need(from.samples[a.region] > 0, 'Esa muestra ya no está.');
     spend(s, 1);
     from.samples[a.region]--;
     to.samples[a.region]++;
-    say(s, `${from.name} gave ${to.name} a ${REGIONS[a.region].strain} sample.`);
+    say(s, `${from.name} le dio a ${to.name} una muestra de ${REGIONS[a.region].strain}.`);
   },
   vaccine(s, p, a, rng) {
     const cost = samplesNeeded(p);
-    need(REGIONS[a.region] && !s.vaccines[a.region], 'That vaccine is made already.');
-    need(s.clinics.includes(p.town), 'You must be in a clinic.');
-    need(p.samples[a.region] >= cost, `You need ${cost} ${REGIONS[a.region].strain} samples.`);
+    need(REGIONS[a.region] && !s.vaccines[a.region], 'Esa vacuna ya está hecha.');
+    need(s.clinics.includes(p.town), 'Tenés que estar en una clínica.');
+    need(p.samples[a.region] >= cost, `Necesitás ${cost} muestras de ${REGIONS[a.region].strain}.`);
     spend(s, 1);
     p.samples[a.region] -= cost;
     s.vaccines[a.region] = true;
     s.players.forEach(o => o.tools.push(pick(Object.keys(TOOLS), rng)));
-    say(s, `${p.name} made the ${REGIONS[a.region].strain} vaccine. Everyone gets a tool.`);
-    if (s.vaccines.every(Boolean)) end(s, true, 'All four vaccines are made. You won.');
+    say(s, `${p.name} hizo la vacuna de ${REGIONS[a.region].strain}. Cada jugador recibe una herramienta.`);
+    if (s.vaccines.every(Boolean)) end(s, true, 'Las cuatro vacunas están hechas.');
   },
   tool(s, p, a) {
     const i = p.tools.indexOf(a.tool);
-    need(i >= 0, 'You do not have that tool.');
+    need(i >= 0, 'No tenés esa herramienta.');
     if (a.tool === 'express') {
       const who = s.players.find(o => o.id === a.who);
-      need(who && TOWNS[a.town], 'Choose a player and a town.');
+      need(who && TOWNS[a.town], 'Elegí un jugador y un pueblo.');
       who.town = a.town;
     } else if (a.tool === 'lull') {
-      need(!s.lull, 'Tonight is calm already.');
+      need(!s.lull, 'Esta noche ya está en calma.');
       s.lull = true;
     } else if (a.tool === 'relief') {
-      need(REGIONS[a.region], 'Choose a region.');
+      need(REGIONS[a.region], 'Elegí una región.');
       TOWNS.forEach((t, j) => { if (t.region === a.region && s.fever[j]) s.fever[j]--; });
     } else if (a.tool === 'shift') {
       s.actions += 2;
     } else {
-      need(!s.clinics.includes(p.town), 'There is a clinic here already.');
-      need(s.clinics.length < MAX_CLINICS, 'All clinics are built.');
+      need(!s.clinics.includes(p.town), 'Acá ya hay una clínica.');
+      need(s.clinics.length < MAX_CLINICS, 'Ya están todas las clínicas construidas.');
       s.clinics.push(p.town);
     }
     p.tools.splice(i, 1);
-    say(s, `${p.name} used ${TOOLS[a.tool].name}.`);
+    say(s, `${p.name} usó ${TOOLS[a.tool].name}.`);
   },
   endTurn(s, _, __, rng) {
     night(s, rng);
-    if (s.panic >= MAX_PANIC) return end(s, false, 'Panic took over the rail lines. You lost.');
-    if (s.day >= s.days) return end(s, false, 'The days ran out. You lost.');
+    if (s.panic >= MAX_PANIC) return end(s, false, 'El pánico tomó las líneas de tren.');
+    if (s.day >= s.days) return end(s, false, 'Se acabaron los días.');
     s.day++;
     s.turn = (s.turn + 1) % s.players.length;
     s.actions = actionsFor(current(s));
@@ -242,13 +242,13 @@ export function apply(state, playerId, action, rng = Math.random) {
   const s = structuredClone(state);
   const p = s.players.find(o => o.id === playerId);
   if (action.type === 'again') {
-    need(s.phase === 'over' && p && p === s.players[0], 'Only the host starts another game.');
+    need(s.phase === 'over' && p && p === s.players[0], 'Solo quien creó la partida empieza otra.');
     return { ...newGame(), level: s.level, roleMode: s.roleMode, players: s.players.map(o => ({ id: o.id, name: o.name, wants: '' })) };
   }
   const rules = s.phase === 'lobby' ? LOBBY : s.phase === 'play' ? PLAY : {};
-  need(Object.hasOwn(rules, action.type), s.phase === 'over' ? 'The game is over.' : 'That cannot be done now.');
-  need(p || action.type === 'join', 'You are not in this game.');
-  need(s.phase === 'lobby' || p === current(s), 'It is not your turn.');
+  need(Object.hasOwn(rules, action.type), s.phase === 'over' ? 'La partida terminó.' : 'Eso no se puede hacer ahora.');
+  need(p || action.type === 'join', 'No estás en esta partida.');
+  need(s.phase === 'lobby' || p === current(s), 'No es tu turno.');
   rules[action.type](s, p, action, rng);
   return s;
 }

@@ -29,7 +29,7 @@ function draw() {
   if (!game) { $('top').innerHTML = ''; return paint(views.home()); }
   if (!saved) { $('top').innerHTML = ''; return paint(views.missing()); }
   const s = saved.state, me = s.players.find(p => p.id === player);
-  $('top').innerHTML = me ? '<button id="show-links">All links</button>' : '';
+  $('top').innerHTML = me ? '<button id="show-links">Ver enlaces</button>' : '';
   paint(!me ? views.join(s) : s.phase === 'lobby' ? views.lobby(s, me) : views.game(s, me));
 }
 
@@ -55,7 +55,7 @@ async function send(action, player = address().player) {
     throw new Error('The database refused the change');
   } catch (e) {
     if (!(e instanceof RuleError)) console.error(e);
-    notice(e instanceof RuleError ? e.message : 'That was not saved. Check your connection and try again.');
+    notice(e instanceof RuleError ? e.message : 'No se pudo guardar. Revisá tu conexión y probá de nuevo.');
     return false;
   } finally {
     busy = false;
@@ -70,7 +70,7 @@ async function create(name) {
     location.hash = `g=${game}&p=${id}`;
   } catch (e) {
     if (!(e instanceof RuleError)) console.error(e);
-    notice(e instanceof RuleError ? e.message : 'The game could not be created. Try again.');
+    notice(e instanceof RuleError ? e.message : 'No se pudo crear la partida. Probá de nuevo.');
   }
 }
 
@@ -99,7 +99,7 @@ document.addEventListener('click', async e => {
   else if (el.id === 'show-links') { $('links').innerHTML = views.links(saved.state); $('links').showModal(); }
   else if ('close' in el.dataset) $('links').close();
   else {
-    try { await navigator.clipboard.writeText(el.dataset.copy); el.textContent = 'Copied'; } catch { el.previousElementSibling.select(); }
+    try { await navigator.clipboard.writeText(el.dataset.copy); el.textContent = 'Copiado'; } catch { el.previousElementSibling.select(); }
   }
 });
 document.addEventListener('keydown', e => {
@@ -119,7 +119,7 @@ async function refresh(force) {
   } catch (e) {
     console.error(e);
     offline = true;
-    notice('The game cannot be read. Check your connection: it tries again by itself.');
+    notice('No se puede leer la partida. Revisá tu conexión: se vuelve a probar solo.');
   }
 }
 
@@ -127,4 +127,4 @@ addEventListener('hashchange', () => { $('links').close(); notice(''); refresh(t
 document.addEventListener('visibilitychange', () => refresh());
 setInterval(refresh, 2000);
 await refresh(true);
-if (isLocal && !address().game) notice('Test mode: games stay in this browser until the app is published.');
+if (isLocal && !address().game) notice('Modo de prueba: las partidas quedan solo en este navegador.');

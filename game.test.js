@@ -22,7 +22,7 @@ test('every line joins two towns and every town can be reached', () => {
 test('the lobby takes six players, only the host starts, and roles differ', () => {
   const names = ['a', 'b', 'c', 'd', 'e', 'f'];
   const lobby = names.reduce((g, name) => apply(g, '', { type: 'join', id: name, name }), newGame());
-  assert.equal(whyNot(lobby, '', { type: 'join', id: 'g', name: 'g' }), 'This game is full.');
+  assert.equal(whyNot(lobby, '', { type: 'join', id: 'g', name: 'g' }), 'La partida está completa.');
   assert.ok(whyNot(lobby, 'b', { type: 'start' }));
   assert.equal(new Set(apply(lobby, 'a', { type: 'start' }).players.map(p => p.role)).size, 6);
 });
@@ -39,7 +39,7 @@ test('a picked role is kept and nobody else can have it', () => {
 
 test('only the current player acts, and travel follows the lines', () => {
   const s = started(['a', 'b']);
-  assert.equal(whyNot(s, 'b', { type: 'endTurn' }), 'It is not your turn.');
+  assert.equal(whyNot(s, 'b', { type: 'endTurn' }), 'No es tu turno.');
   assert.ok(whyNot(s, 'a', { type: 'travel', town: TOWNS.findIndex(t => t.name === 'Pike') }));
   const next = apply(s, 'a', { type: 'travel', town: reachable(s, s.players[0])[0] });
   assert.equal(next.actions, s.actions - 1);

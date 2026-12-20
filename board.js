@@ -26,15 +26,15 @@ function stop(s, i, canGo) {
   const pawns = here.map((p, n) => `<g class="pawn ${p === current(s) ? 'now' : ''}" transform="translate(${(n - (here.length - 1) / 2) * 25} -31)">
     <title>${esc(p.name)}</title><rect x="-11.5" y="-11" width="23" height="22" rx="5"/><text y="5">${esc([...p.name].slice(0, 2).join(''))}</text></g>`).join('');
   const clinic = s.clinics.includes(i) ? `<path class="clinic" transform="translate(${R + 11} 0)" d="M-3-8h6v5h5v6h-5v5h-6v-5h-5v-6h5z"/>` : '';
-  const label = `${t.name}, fever ${s.fever[i]} of 3${clinic ? ', clinic' : ''}`;
+  const label = `${t.name}, fiebre ${s.fever[i]} de 3${clinic ? ', clínica' : ''}`;
   const go = canGo ? `class="reach" role="button" tabindex="0" data-do='${JSON.stringify({ type: 'travel', town: i })}'` : '';
-  return `<g transform="translate(${t.x} ${t.y})" ${go} aria-label="${canGo ? 'Travel to ' : ''}${label}">
+  return `<g transform="translate(${t.x} ${t.y})" ${go} aria-label="${canGo ? 'Viajar a ' : ''}${label}">
     <circle class="stop" r="${R}"/>${heat(s.fever[i])}${clinic}<text y="${R + 16}">${t.name}</text>${pawns}</g>`;
 }
 
 export function board(s, me) {
   const go = s.phase === 'play' && me === current(s) && s.actions ? reachable(s, me) : [];
-  return `<svg viewBox="10 10 980 640" role="group" aria-label="Map">${LAND}${RAILS}
+  return `<svg viewBox="10 10 980 640" role="group" aria-label="Mapa">${LAND}${RAILS}
     ${REGIONS.map((r, i) => `<text class="region" x="${NAMES_AT[i][0]}" y="${NAMES_AT[i][1]}">${r.name}</text>`).join('')}
     ${TOWNS.map((_, i) => stop(s, i, go.includes(i))).join('')}</svg>`;
 }

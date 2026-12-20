@@ -1,9 +1,9 @@
 // The world: four regions, each with its own strain, and the rail lines between their towns.
 export const REGIONS = [
-  { name: 'Ironcoast', strain: 'Rust' },
-  { name: 'Highmere', strain: 'Tide' },
-  { name: 'Fenland', strain: 'Bloom' },
-  { name: 'Sunplain', strain: 'Ash' },
+  { name: 'Costa de Hierro', strain: 'Óxido' },
+  { name: 'Altomar', strain: 'Marea' },
+  { name: 'Pantanal', strain: 'Moho' },
+  { name: 'Llanosol', strain: 'Ceniza' },
 ];
 
 const PLACES = [
