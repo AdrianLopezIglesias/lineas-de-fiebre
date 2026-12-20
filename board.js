@@ -4,7 +4,7 @@ import { reachable, current } from './game.js';
 import { esc } from './views.js';
 
 const R = 15;
-const NAMES_AT = [[300, 185], [770, 150], [175, 440], [770, 425]];
+const NAMES_AT = [[300, 185], [770, 150], [185, 462], [770, 425]];
 
 const line = (cls, [a, b], style = '') =>
   `<line class="${cls}" ${style} x1="${TOWNS[a].x}" y1="${TOWNS[a].y}" x2="${TOWNS[b].x}" y2="${TOWNS[b].y}"/>`;
