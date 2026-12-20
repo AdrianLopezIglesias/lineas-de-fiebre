@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TOWNS, NEAR, LINKS } from './map.js';
-import { newGame, apply, whyNot, current, reachable, ROLES } from './game.js';
+import { newGame, apply, whyNot, current, reachable, grow, ROLES } from './game.js';
 
 const seeded = seed => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
 
@@ -16,7 +16,7 @@ test('every line joins two towns and every town can be reached', () => {
   assert.ok(LINKS.every(l => l.every(i => TOWNS[i])));
   const seen = new Set([0]);
   for (const t of seen) NEAR[t].forEach(n => seen.add(n));
-  assert.equal(seen.size, 36);
+  assert.equal(seen.size, 48);
 });
 
 test('the lobby takes six players, only the host starts, and roles differ', () => {
@@ -40,7 +40,7 @@ test('a picked role is kept and nobody else can have it', () => {
 test('only the current player acts, and travel follows the lines', () => {
   const s = started(['a', 'b']);
   assert.equal(whyNot(s, 'b', { type: 'endTurn' }), 'No es tu turno.');
-  assert.ok(whyNot(s, 'a', { type: 'travel', town: TOWNS.findIndex(t => t.name === 'Pike') }));
+  assert.ok(whyNot(s, 'a', { type: 'travel', town: TOWNS.findIndex(t => t.name === 'Montevideo') }));
   const next = apply(s, 'a', { type: 'travel', town: reachable(s, s.players[0])[0] });
   assert.equal(next.actions, s.actions - 1);
   assert.equal(current(apply(next, 'a', { type: 'endTurn' })).id, 'b');
@@ -64,6 +64,14 @@ test('the fourth vaccine wins the game, and the host can play again', () => {
   assert.equal(s.phase, 'over');
   assert.ok(s.won);
   assert.equal(apply(s, 'a', { type: 'again' }).players.length, 2);
+});
+
+test('a game from the smaller map gets the new towns', () => {
+  const s = started(['a']);
+  const old = { ...s, fever: s.fever.slice(0, 36), deck: [], discard: [] };
+  assert.equal(grow(old).fever.length, 48);
+  assert.equal(grow(old).discard.length, 12);
+  assert.equal(grow(s), s);
 });
 
 test('too much panic and too many days both lose', () => {

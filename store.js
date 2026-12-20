@@ -1,5 +1,7 @@
 // Where games live: the shared Firebase database once published, this browser everywhere else.
 // Each game is { rev, state }. A write must carry the next rev, so two people never overwrite each other.
+import { grow } from './game.js';
+
 const DATABASE = location.hostname.endsWith('.github.io') ? 'https://findeano-5274d-default-rtdb.firebaseio.com/feverlines' : '';
 export const isLocal = !DATABASE;
 
@@ -15,7 +17,7 @@ export const readRev = async id => (DATABASE ? get(`${id}/rev`) : local(id)?.rev
 
 export async function read(id) {
   const saved = DATABASE ? await get(id) : local(id);
-  return saved && { rev: saved.rev, state: JSON.parse(saved.state) };
+  return saved && { rev: saved.rev, state: grow(JSON.parse(saved.state)) };
 }
 
 // True when saved, false when the database refused it: someone else wrote first, or its rules do not allow it.

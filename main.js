@@ -2,6 +2,7 @@
 import { newGame, apply, RuleError } from './game.js';
 import { read, readRev, write, isLocal } from './store.js';
 import * as views from './views.js';
+import { createBoard } from './board.js';
 
 const $ = id => document.getElementById(id);
 const code = () => crypto.randomUUID().replaceAll('-', '').slice(0, 12);
@@ -10,27 +11,38 @@ const notice = text => { $('notice').textContent = text; };
 
 let saved = null;
 let busy = false;
+let board = null;
 
-// Redraws while keeping what is typed or chosen, the focus, and where the map is scrolled.
+// Redraws while keeping what is typed or chosen, the focus, and where the panel is scrolled.
 function paint(html) {
   const fields = [...$('app').querySelectorAll('input[id], select[id]:not(#want)')].map(f => [f.id, f.value]);
-  const focus = document.activeElement?.id, scroll = document.querySelector('.map')?.scrollLeft;
+  const focus = document.activeElement?.id, scroll = document.querySelector('.column')?.scrollTop;
   $('app').innerHTML = html;
   for (const [id, value] of fields) {
     const f = $(id);
     if (f && (f.tagName === 'INPUT' || [...f.options].some(o => o.value === value))) f.value = value;
   }
   if (focus) $(focus)?.focus();
-  if (scroll) document.querySelector('.map')?.scrollTo(scroll, 0);
+  if (scroll) document.querySelector('.column')?.scrollTo(0, scroll);
+}
+
+function drawGame(s, me) {
+  $('top').innerHTML = `${views.meters(s)}<button id="show-rules">Reglas</button><button id="show-links">Enlaces</button>`;
+  paint(views.game(s, me));
+  board ??= createBoard(town => send({ type: 'travel', town }));
+  $('board').replaceWith(board.el);
+  board.update(s, me, views.menu(s, me));
 }
 
 function draw() {
   const { game, player } = address();
+  document.body.classList.remove('playing');
   if (!game) { $('top').innerHTML = ''; return paint(views.home()); }
   if (!saved) { $('top').innerHTML = ''; return paint(views.missing()); }
   const s = saved.state, me = s.players.find(p => p.id === player);
+  if (me && s.phase !== 'lobby') { document.body.classList.add('playing'); return drawGame(s, me); }
   $('top').innerHTML = me ? '<button id="show-links">Ver enlaces</button>' : '';
-  paint(!me ? views.join(s) : s.phase === 'lobby' ? views.lobby(s, me) : views.game(s, me));
+  paint(!me ? views.join(s) : views.lobby(s, me));
 }
 
 async function load() {
@@ -77,6 +89,7 @@ async function create(name) {
 document.addEventListener('submit', async e => {
   e.preventDefault();
   if (e.target.id === 'create') create($('name').value);
+  if (e.target.id === 'travel') send({ type: 'travel', town: Number($('stop').value) });
   if (e.target.id === 'trade') send(JSON.parse($('swap').value));
   if (e.target.id === 'join') {
     const id = code();
@@ -93,18 +106,15 @@ function press(el) {
 }
 
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-do], [data-copy], [data-close], #show-links');
+  const el = e.target.closest('[data-do], [data-copy], [data-close], #show-links, #show-rules');
   if (!el) return;
   if (el.dataset.do) press(el);
   else if (el.id === 'show-links') { $('links').innerHTML = views.links(saved.state); $('links').showModal(); }
+  else if (el.id === 'show-rules') { $('links').innerHTML = `${views.rules()}<button data-close>Cerrar</button>`; $('links').showModal(); }
   else if ('close' in el.dataset) $('links').close();
   else {
     try { await navigator.clipboard.writeText(el.dataset.copy); el.textContent = 'Copiado'; } catch { el.previousElementSibling.select(); }
   }
-});
-document.addEventListener('keydown', e => {
-  const stop = e.target.closest?.('g[data-do]');
-  if (stop && ['Enter', ' '].includes(e.key)) { e.preventDefault(); press(stop); }
 });
 document.addEventListener('change', e => { if (e.target.id === 'want') send({ type: 'want', role: e.target.value }); });
 
