@@ -2,7 +2,8 @@
 import { REGIONS, TOWNS } from './map.js';
 import { icon } from './icons.js';
 
-const SHOT = 3000, APPROACH = 800, ARRIVE = 1700;
+// The camera slows into its place, so the cubes start EARLY, when it already looks still. REST is what a shot lasts after that.
+const APPROACH = 600, TRAVEL = 800, EARLY = 120, REST = 1400;
 const el = document.createElement('div');
 el.className = 'phase';
 el.hidden = true;
@@ -51,14 +52,16 @@ export function playPhase(s, board, done) {
     const shot = list[i];
     if (!shot) return finish();
     el.innerHTML = title(shot);
-    if (shot.town === undefined) board.frameRegion(shot.region, 1100);
+    let arrive = TRAVEL;
+    if (shot.town === undefined) board.frameRegion(shot.region, TRAVEL);
     else if (shot.region !== region) {
       board.frameRegion(shot.region, APPROACH);
-      later(APPROACH, () => board.frameTown(shot.town, ARRIVE - APPROACH));
-    } else board.frameTown(shot.town, 1200);
+      later(APPROACH, () => board.frameTown(shot.town, TRAVEL));
+      arrive += APPROACH;
+    } else board.frameTown(shot.town, TRAVEL);
     region = shot.region;
-    later(shot.town === undefined ? 1100 : ARRIVE, () => (shot.epidemic ? board.burst(shot.town) : board.drop(shot.falls)));
-    later(SHOT, () => play(i + 1));
+    later(arrive - EARLY, () => (shot.epidemic ? board.burst(shot.town) : board.drop(shot.falls)));
+    later(arrive - EARLY + REST, () => play(i + 1));
   };
   if (list.length) return play(0);
   el.innerHTML = `<div class="title calm">${icon('lull')}</div>`;
